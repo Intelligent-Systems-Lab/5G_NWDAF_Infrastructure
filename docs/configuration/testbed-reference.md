@@ -94,7 +94,6 @@ configs and lifecycle tools:
 
 - `clockSkewToleranceMs`;
 - `journalMaxUseMiB`;
-- `serviceReadyTimeoutSeconds`;
 - `preparationTimeoutSeconds`;
 - `preparationDataWindowSeconds`;
 - `roundTimeoutSeconds`.

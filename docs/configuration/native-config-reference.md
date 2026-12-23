@@ -52,8 +52,9 @@ Each `pymtlf-*.yaml` names that internal API as
 `external_server` listeners. `external_server.base_url` is the address other
 NFs use to reach the external listener. PyMTLF waits longer for the internal
 API than Go waits for a backend, so that it receives Go's gateway-timeout
-response; `config-validate` checks this order. PyMTLF rejects unknown
-configuration keys at startup.
+response; `config-validate` checks this order for
+`containing_nwdaf.request_timeout_seconds`. PyMTLF rejects unknown configuration
+keys at startup.
 
 ## Guest activation
 

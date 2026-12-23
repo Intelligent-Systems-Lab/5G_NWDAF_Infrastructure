@@ -21,9 +21,10 @@ into native configs; they should not be maintained separately in documentation.
 ## Backend listeners
 
 Each Go NWDAF serves one internal API, besides its SBI, that its own PyMTLF
-backend uses. PyMTLF reads its identity and callback addresses from that API at
-startup, so no callback URL is configured. Each PyMTLF container publishes two
-ports on the Host address:
+backend uses. PyMTLF reads its identity and callback addresses from that API on
+first use, so no callback URL is configured, and a ready PyMTLF does not imply
+that it can reach its NWDAF. Each PyMTLF container publishes two ports on the
+Host address:
 
 | Listener | PyMTLF config | Callers | Serves |
 | --- | --- | --- | --- |
