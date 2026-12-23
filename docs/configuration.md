@@ -44,8 +44,8 @@ The render arguments are:
 - `FORCE=true`: replace an existing output directory. The default is to stop
   rather than overwrite it.
 
-The experiment runner requires a GPU config. CPU rendering is supported for
-configuration, dataset, repository, and independent lifecycle work.
+The single-experiment runner accepts either device policy. The series runner
+always renders GPU configs.
 
 ## Select a generated config
 

@@ -529,13 +529,23 @@ def check_evidence(
     if not isinstance(plan_id, str) or run.get("mlCorreId") != plan_id:
         raise FLExperimentError("run.json planId is missing")
     events = load_wrapped_events(events_path)
+    selected_runtime = run.get("runtimeInventory", {})
+    # A record without a stored policy is a GPU run.
+    device_policy = selected_runtime.get("mlDevicePolicy", "gpu")
+    if device_policy not in ("cpu", "gpu"):
+        raise FLExperimentError("run.json device policy is invalid")
     required_events = {
-        ("controller", "GPU_ADMISSION"),
         ("controller", "RUNTIME_READY"),
         ("controller", "TRAINING_REQUEST_SUBMITTED"),
         ("controller", "FINAL_ARTIFACT_COLLECTED"),
         ("held-out-evaluator", "HELD_OUT_EVALUATION"),
     }
+    if device_policy == "gpu":
+        required_events.add(("controller", "GPU_ADMISSION"))
+    elif "gpu" in run or "gpuAdmission" in run or any(
+        record["eventType"] == "GPU_ADMISSION" for record in events
+    ):
+        raise FLExperimentError("CPU run contains GPU evidence")
     if require_cleanup:
         required_events.add(("controller", "CLEANUP_COMPLETE"))
     indexed = {}
@@ -550,20 +560,22 @@ def check_evidence(
             )
         indexed[key] = matches[0]
 
-    admission = indexed[("controller", "GPU_ADMISSION")]["payload"]
-    if (
-        not isinstance(admission.get("participantCount"), int)
-        or admission["participantCount"] <= 0
-        or not isinstance(admission.get("minimumFreeMiB"), int)
-        or admission["minimumFreeMiB"] <= 0
-        or admission.get("memoryFreeMiB", -1) < admission["minimumFreeMiB"]
-    ):
-        raise FLExperimentError("GPU_ADMISSION does not meet the selected floor")
+    gpu_participants = 0
+    if device_policy == "gpu":
+        admission = indexed[("controller", "GPU_ADMISSION")]["payload"]
+        if (
+            not isinstance(admission.get("participantCount"), int)
+            or admission["participantCount"] <= 0
+            or not isinstance(admission.get("minimumFreeMiB"), int)
+            or admission["minimumFreeMiB"] <= 0
+            or admission.get("memoryFreeMiB", -1) < admission["minimumFreeMiB"]
+        ):
+            raise FLExperimentError("GPU_ADMISSION does not meet the selected floor")
+        gpu_participants = admission["participantCount"]
     runtime_ready = indexed[("controller", "RUNTIME_READY")]["payload"]
     virtual_machines = runtime_ready.get("virtualMachines", {})
     guest_services = runtime_ready.get("guestServices", {})
     registrations = runtime_ready.get("nrfRegistrations", {})
-    selected_runtime = run.get("runtimeInventory", {})
     selected_guest_units = {
         item["unit"] for item in selected_runtime.get("guestServices", [])
     }
@@ -589,7 +601,7 @@ def check_evidence(
     }
     if (
         set(devices) != set(selected_runtime.get("hostContainers", []))
-        or sum(device == "cuda:0" for device in devices.values()) != admission["participantCount"]
+        or sum(device == "cuda:0" for device in devices.values()) != gpu_participants
         or any(device not in ("cuda:0", "cpu") for device in devices.values())
         or run.get("resolvedDevices") != devices
     ):

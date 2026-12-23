@@ -817,7 +817,7 @@ def test_final_artifact_uses_persistent_procedure_record():
         assert destination.stat().st_mode & 0o777 == 0o644
 
 
-def test_held_out_evaluator_has_bounded_temporary_storage():
+def test_held_out_evaluator_uses_the_selected_device_policy():
     runner = load_runner()
     digest = "c" * 64
     with tempfile.TemporaryDirectory(prefix="fl-experiment-evaluator-") as temporary:
@@ -835,6 +835,7 @@ def test_held_out_evaluator_has_bounded_temporary_storage():
                 "datasets": {"heldOut": str(held_out)},
                 "runtime": {
                     "coordinatorContainer": "pymtlf-root",
+                    "mlDevicePolicy": "gpu",
                     "nwdafs": [
                         {
                             "role": "leaf",
@@ -853,13 +854,21 @@ def test_held_out_evaluator_has_bounded_temporary_storage():
         original_command = runner.command_output
         try:
             runner.command_output = command
-            result = environment.evaluate(RUN_ID, digest, artifact)
+            for policy in ("gpu", "cpu"):
+                environment.runtime["mlDevicePolicy"] = policy
+                result = environment.evaluate(RUN_ID, digest, artifact)
+                assert result["model_artifact_key"] == digest
         finally:
             runner.command_output = original_command
-        assert result["model_artifact_key"] == digest
-        assert "--read-only" in commands[0]
-        tmpfs_index = commands[0].index("--tmpfs")
-        assert commands[0][tmpfs_index + 1] == "/tmp:rw,noexec,nosuid,size=64m"
+        for value in commands:
+            assert "--read-only" in value
+            tmpfs_index = value.index("--tmpfs")
+            assert value[tmpfs_index + 1] == "/tmp:rw,noexec,nosuid,size=64m"
+        gpu_command, cpu_command = commands
+        assert gpu_command[gpu_command.index("--runtime") + 1] == "nvidia"
+        assert "NVIDIA_VISIBLE_DEVICES=nvidia.com/gpu=all" in gpu_command
+        assert "--runtime" not in cpu_command
+        assert not any("NVIDIA" in item for item in cpu_command)
 
 
 def test_collection_retry_reuses_checkpoint_without_training_or_early_reset():
@@ -872,7 +881,8 @@ def test_collection_retry_reuses_checkpoint_without_training_or_early_reset():
             (ROOT / "experiments/protocol-hierarchical/mnist/smoke.yaml").read_text(
                 encoding="utf-8"
             )
-        )
+        ),
+        "runtime": {"mlDevicePolicy": "gpu"},
     }
     image = {"id": "sha256:current-image", "revision": "current-revision"}
     source = {
@@ -974,6 +984,21 @@ def test_collection_retry_reuses_checkpoint_without_training_or_early_reset():
         original_check = runner.check_evidence
         try:
             runner.check_evidence = lambda *_args, **_kwargs: writer.run
+            try:
+                runner.run_collection_only(
+                    writer,
+                    RUN_NAME,
+                    testbed_path,
+                    config_dir,
+                    {**manifest, "runtime": {"mlDevicePolicy": "cpu"}},
+                    contract,
+                    environment,
+                )
+            except FLExperimentError as error:
+                assert "device policy" in str(error)
+            else:
+                raise AssertionError("collection on a different device policy was accepted")
+            assert calls == []
             try:
                 runner.run_collection_only(
                     writer,
@@ -1476,6 +1501,48 @@ def test_incremental_reader_and_two_file_consistency():
             assert "GPU_ADMISSION" in str(error)
         else:
             raise AssertionError("evidence without GPU admission was accepted")
+
+        cpu_containers = {
+            name: {"device": "cpu", "state": "running", "health": "healthy", "runtime": "runc", "cdiSelector": None}
+            for name in devices
+        }
+        cpu_snapshot = {**snapshot, "containers": cpu_containers}
+        cpu_snapshot.pop("gpu")
+        cpu_run = json.loads(original_run)
+        cpu_run.pop("gpu")
+        cpu_run.pop("gpuAdmission")
+        cpu_run["runtimeInventory"]["mlDevicePolicy"] = "cpu"
+        cpu_run["resolvedDevices"] = {name: "cpu" for name in devices}
+        cpu_run["activeIdentity"]["containers"] = cpu_containers
+        cpu_events = []
+        for line in without_gpu.splitlines():
+            event = json.loads(line)
+            if event["eventType"] == "RUNTIME_READY":
+                event["payload"] = cpu_snapshot
+            cpu_events.append(json.dumps(event))
+        cpu_events = "\n".join(cpu_events) + "\n"
+        writer.events_path.write_text(cpu_events, encoding="utf-8")
+        writer.run_path.write_text(json.dumps(cpu_run), encoding="utf-8")
+        assert check_evidence(run_directory, contract)["status"] == "successful"
+
+        def rejected(run_value, events_value, expected):
+            writer.run_path.write_text(json.dumps(run_value), encoding="utf-8")
+            writer.events_path.write_text(events_value, encoding="utf-8")
+            try:
+                check_evidence(run_directory, contract)
+            except FLExperimentError as error:
+                assert expected in str(error), error
+            else:
+                raise AssertionError("inconsistent device evidence was accepted")
+
+        rejected(cpu_run, original_events, "CPU run contains GPU evidence")
+        rejected({**cpu_run, "gpu": snapshot["gpu"]}, cpu_events, "CPU run contains GPU evidence")
+        gpu_devices = json.loads(original_run)
+        gpu_devices.pop("gpu")
+        gpu_devices.pop("gpuAdmission")
+        gpu_devices["runtimeInventory"]["mlDevicePolicy"] = "cpu"
+        rejected(gpu_devices, without_gpu, "mixed-device")
+        writer.run_path.write_text(original_run, encoding="utf-8")
         writer.events_path.write_text(original_events, encoding="utf-8")
         incomplete_stop = "\n".join(
             json.dumps(
@@ -1544,7 +1611,7 @@ def main():
     test_blocked_stop_preserves_source_time_order()
     test_ordered_stops_and_cleanup_for_multiple_targets()
     test_final_artifact_uses_persistent_procedure_record()
-    test_held_out_evaluator_has_bounded_temporary_storage()
+    test_held_out_evaluator_uses_the_selected_device_policy()
     test_collection_retry_reuses_checkpoint_without_training_or_early_reset()
     test_failure_cleanup_does_not_stop_an_already_stopped_runtime()
     test_failed_run_collect_only_keeps_partial_observations()

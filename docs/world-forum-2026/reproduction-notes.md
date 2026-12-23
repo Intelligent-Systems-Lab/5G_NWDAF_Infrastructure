@@ -35,9 +35,9 @@ The mapping from the paper's conditions and results to scenarios, commands,
 and output files is in [the companion overview](README.md).
 
 The deployment uses four VirtualBox VMs and Host PyMTLF containers on one
-machine. The experiment runner accepts only a config generated with
-`DEVICE=gpu`, so reproducing the paper's runs requires an NVIDIA GPU that
-meets the requirements in [Installation](../installation.md).
+machine. The paper's runs use configs generated with `DEVICE=gpu`, so
+reproducing them requires an NVIDIA GPU that meets the requirements in
+[Installation](../installation.md).
 
 ## Approved Host context
 

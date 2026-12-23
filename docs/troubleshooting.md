@@ -100,8 +100,8 @@ Check, in order:
 5. the local PyMTLF image passes the CUDA probe.
 
 Branch containers intentionally remain CPU-owned. Root and all selected Leaves
-must expose CUDA for a GPU run. The complete experiment runner rejects a CPU
-config.
+must expose CUDA for a GPU run. When no GPU is available, render the config with
+`DEVICE=cpu`; the runner then performs no GPU admission.
 
 ## Experiment startup finds active processes
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one protocol-driven GPU hierarchical FL experiment."""
+"""Run one protocol-driven hierarchical FL experiment."""
 
 from __future__ import annotations
 
@@ -490,8 +490,7 @@ done'''
         image = json.loads(
             command_output(["docker", "image", "inspect", next(iter(image_ids))])
         )[0]
-        gpu = self.gpu_snapshot()
-        return {
+        snapshot = {
             "containers": selected,
             "image": {
                 "id": image["Id"],
@@ -499,8 +498,12 @@ done'''
                     "org.opencontainers.image.revision"
                 ),
             },
-            "gpu": {**gpu, "participantCount": gpu_participants},
         }
+        if gpu_participants:
+            snapshot["gpu"] = {
+                **self.gpu_snapshot(), "participantCount": gpu_participants,
+            }
+        return snapshot
 
     def gpu_snapshot(self) -> dict:
         gpu = command_output(
@@ -1112,13 +1115,16 @@ printf 'GUEST_RESTART_RESTORED\n' ''',
         config = (self.config_dir / (leaf["backends"]["mtlf"] + ".yaml")).resolve()
         held_out = Path(self.manifest["datasets"]["heldOut"]).resolve()
         container_name = "fl-heldout-" + run_id.split("-")[0]
+        gpu_arguments = [
+            "--runtime", "nvidia",
+            "--env", "NVIDIA_VISIBLE_DEVICES=nvidia.com/gpu=all",
+            "--env", "NVIDIA_DRIVER_CAPABILITIES=compute,utility",
+        ] if self.runtime["mlDevicePolicy"] == "gpu" else []
         output = command_output(
             [
                 "docker", "run", "--rm", "--name", container_name,
-                "--network", "none", "--read-only", "--runtime", "nvidia",
+                "--network", "none", "--read-only", *gpu_arguments,
                 "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
-                "--env", "NVIDIA_VISIBLE_DEVICES=nvidia.com/gpu=all",
-                "--env", "NVIDIA_DRIVER_CAPABILITIES=compute,utility",
                 "--label", "io.5g-nwdaf.experiment-run=" + run_id,
                 "--mount", "type=bind,source={},target=/eval/config.yaml,readonly".format(config),
                 "--mount", "type=bind,source={},target=/eval/{}.tar.gz,readonly".format(
@@ -1242,6 +1248,7 @@ def initial_run_record(
             "configSet": config_dir.name,
         },
         "runtimeInventory": {
+            "mlDevicePolicy": manifest["runtime"]["mlDevicePolicy"],
             "guestMachines": manifest["runtime"]["guestMachines"],
             "guestServices": manifest["runtime"]["guestServices"],
             "hostContainers": manifest["runtime"]["hostContainers"],
@@ -1403,6 +1410,10 @@ def validate_collection_checkpoint(
         "configDirectory"
     ) != str(config_dir.relative_to(ROOT)):
         raise FLExperimentError("collection checkpoint config selection is not active")
+    if run.get("runtimeInventory", {}).get("mlDevicePolicy", "gpu") != manifest[
+        "runtime"
+    ]["mlDevicePolicy"]:
+        raise FLExperimentError("collection checkpoint device policy is not selected")
     terminal = run.get("terminalStatus")
     final_model = run.get("finalModel")
     if (
@@ -1673,11 +1684,14 @@ def run(args: argparse.Namespace) -> int:
         raise FLExperimentError("generated fault contract differs from scenario")
     if manifest["runtime"].get("deploymentKind") != "protocol-hierarchical":
         raise FLExperimentError("runner requires protocol-hierarchical deployment")
-    if manifest["runtime"].get("mlDevicePolicy") != "gpu":
-        raise FLExperimentError("protocol experiment requires DEVICE=gpu")
+    device_policy = manifest["runtime"].get("mlDevicePolicy")
     gpu_participants = manifest["runtime"]["capacity"].get("gpuParticipants")
-    if not isinstance(gpu_participants, int) or gpu_participants <= 0:
-        raise FLExperimentError("generated runtime must select GPU participants")
+    if (
+        device_policy not in ("cpu", "gpu")
+        or not isinstance(gpu_participants, int)
+        or (gpu_participants > 0) != (device_policy == "gpu")
+    ):
+        raise FLExperimentError("generated GPU participants differ from the device policy")
     contract = FLExperimentContract.build(testbed, scenario)
     run_directory = formal_run_directory(scenario, run_name)
     lock_path = ROOT / ".generated" / "run-locks" / "protocol-hierarchical.lock"
@@ -1727,18 +1741,19 @@ def run(args: argparse.Namespace) -> int:
                 )
 
             virtual_machines = environment.validate_inputs()
-            prestart_gpu = environment.gpu_snapshot()
-            minimum_gpu = manifest["runtime"]["capacity"]["minimumGpuMemoryMiB"]
-            if prestart_gpu["memoryFreeMiB"] < minimum_gpu:
-                raise FLExperimentError("GPU free memory is below the pre-start floor")
             expected_image_revision = writer.run["repositories"]["ML/PyMTLF"][
                 "revision"
             ]
-            writer.append(
-                "controller", "GPU_ADMISSION",
-                {**prestart_gpu, "minimumFreeMiB": minimum_gpu, "participantCount": gpu_participants},
-            )
-            writer.update(gpuAdmission={**prestart_gpu, "minimumFreeMiB": minimum_gpu})
+            if device_policy == "gpu":
+                prestart_gpu = environment.gpu_snapshot()
+                minimum_gpu = manifest["runtime"]["capacity"]["minimumGpuMemoryMiB"]
+                if prestart_gpu["memoryFreeMiB"] < minimum_gpu:
+                    raise FLExperimentError("GPU free memory is below the pre-start floor")
+                writer.append(
+                    "controller", "GPU_ADMISSION",
+                    {**prestart_gpu, "minimumFreeMiB": minimum_gpu, "participantCount": gpu_participants},
+                )
+                writer.update(gpuAdmission={**prestart_gpu, "minimumFreeMiB": minimum_gpu})
             writer.update(status="starting")
             environment.start()
             runtime_started = True
@@ -1767,7 +1782,7 @@ def run(args: argparse.Namespace) -> int:
                     "containers": snapshot["containers"],
                 },
                 image=snapshot["image"],
-                gpu=snapshot["gpu"],
+                **({"gpu": snapshot["gpu"]} if device_policy == "gpu" else {}),
                 resolvedDevices={
                     name: value["device"] for name, value in snapshot["containers"].items()
                 },

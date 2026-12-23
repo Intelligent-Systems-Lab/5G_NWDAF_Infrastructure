@@ -97,9 +97,9 @@ failed, retry only post-processing with the same config and run name:
 make fl-experiment-collect RUN_NAME=mnist-smoke-01
 ```
 
-`fl-experiment-run` requires a generated GPU config. A CPU config remains
-useful for rendering, dataset preparation, repository checks, and manual
-Host-only component work, but is not accepted by the experiment runner.
+`fl-experiment-run` accepts a GPU or CPU config and records the selected device
+policy in `run.json`. CPU runs skip GPU admission and evaluate the final model
+on the CPU. Do not mix CPU and GPU runs in one comparison.
 
 ## Run a formal series
 

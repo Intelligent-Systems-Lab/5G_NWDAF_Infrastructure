@@ -13,7 +13,8 @@ substitute for a real provider, container, or distributed training run.
 
 ## 2. Run the bounded MNIST smoke
 
-Render a GPU config and generate the selected data:
+Render a config and generate the selected data. Use `DEVICE=cpu` when no GPU is
+available:
 
 ```sh
 make config-create \
@@ -40,7 +41,8 @@ make fl-experiment-run RUN_NAME=mnist-smoke-01
 
 A successful runner invocation:
 
-1. validates config, dataset, component, provider, Docker, and GPU inputs;
+1. validates config, dataset, component, provider, and Docker inputs, plus GPU
+   inputs for a GPU config;
 2. starts selected Guest services and Host PyMTLF containers;
 3. confirms runtime, registration, image, device, and active-config state;
 4. submits one Root training request;

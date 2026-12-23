@@ -66,13 +66,13 @@ lifecycle itself; do not pre-start processes before calling the runner.
 | --- | --- | --- |
 | `fl-training-start` | `RUN_ID=<uuid-v4>`; optional `MODEL_FAMILY_ID` | Submit a training request to an already-running Root. |
 | `fl-training-status` | same `RUN_ID`; optional `MODEL_FAMILY_ID` | Read the training resource state. |
-| `fl-experiment-run` | `RUN_NAME=<safe-name>` | Run the complete GPU single-experiment lifecycle and evidence collection. |
+| `fl-experiment-run` | `RUN_NAME=<safe-name>` | Run the complete single-experiment lifecycle and evidence collection. |
 | `fl-experiment-collect` | the same `RUN_NAME` | Resume collection from a compatible existing checkpoint without retraining. |
 | `fl-series-run` | `WORKLOAD`, `SEEDS`, `CONDITIONS`, `RUN_PREFIX` | Sequentially invoke config, dataset, and single-run flow for formal slots. |
 
-`RUN_NAME` must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. The single-run and
-series runners require GPU-generated config. They contact the running provider
-environment and must use the approved Host context.
+`RUN_NAME` must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. The single-run command
+accepts a CPU or GPU config; the series command always uses GPU configs. Both
+contact the running provider environment and must use the approved Host context.
 
 `fl-series-run` accepts `WORKLOAD=mnist|cifar10`, comma-separated seeds from
 1 through 5, and comma-separated conditions from `E0,E1,E2a,E2b`. It stops on
