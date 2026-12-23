@@ -17,9 +17,12 @@ recorded in `provisioning.lock.yaml`; it is not a Git submodule.
 Three sources have different roles:
 
 - Gitlinks select the exact component commits checked out by this repository.
-- `.gitmodules` records canonical clone URLs and default-branch hints.
+- `.gitmodules` records canonical clone URLs and branch hints.
 - `components.lock.yaml` records the exact commits expected by provisioning,
   preflight, runtime evidence, and image labels.
+
+`NFs/nwdaf` and `ML/PyMTLF` share the internal API and its configuration
+contract, so their revisions are selected together.
 
 The gitlink and lock entry for each retained component must agree. Updating a
 branch hint does not update the selected source. Updating a working tree without

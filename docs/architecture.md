@@ -18,6 +18,18 @@ The Host exposes PyMTLF on `192.168.57.1`. Guest addresses, ports, NF instance
 identities, and backend mappings are defined in the testbed file and rendered
 into native configs; they should not be maintained separately in documentation.
 
+## Backend listeners
+
+Each Go NWDAF serves one internal API, besides its SBI, that its own PyMTLF
+backend uses. PyMTLF reads its identity and callback addresses from that API at
+startup, so no callback URL is configured. Each PyMTLF container publishes two
+ports on the Host address:
+
+| Listener | PyMTLF config | Callers | Serves |
+| --- | --- | --- | --- |
+| internal | `server` | the containing NWDAF and readiness checks | backend operations and `/health/ready` |
+| external | `external_server` | peers, ADRF, and the experiment tooling | model downloads, ADRF callbacks, and the Root training request API |
+
 ## Placement
 
 | Location | Guest services | Host PyMTLF counterparts |

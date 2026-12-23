@@ -40,6 +40,21 @@ scenario after rendering does not mutate an existing config set; render a new
 set, or deliberately replace the old one with `FORCE=true` while it is not
 active.
 
+## NWDAF and PyMTLF interface
+
+Each `nwdafcfg-*.yaml` holds one `backend` section: the internal API address
+and port, the timeout for Go's requests, and the `mtlf` endpoint, which
+addresses the internal published port of the mapped PyMTLF service. No AnLF
+backend is configured.
+
+Each `pymtlf-*.yaml` names that internal API as
+`containing_nwdaf.internal_api_root` and declares the `server` and
+`external_server` listeners. `external_server.base_url` is the address other
+NFs use to reach the external listener. PyMTLF waits longer for the internal
+API than Go waits for a backend, so that it receives Go's gateway-timeout
+response; `config-validate` checks this order. PyMTLF rejects unknown
+configuration keys at startup.
+
 ## Guest activation
 
 Guest lifecycle tooling stages the complete config set on every selected VM,
@@ -57,9 +72,10 @@ calculate or pass this value manually.
 
 Generated Compose builds the local PyMTLF image and starts only the selected
 service inventory. Each service receives its native config, role-specific
-dataset mount, volume, port, CPU/memory limits, and device policy. GPU services
-use the Docker `nvidia` runtime and CDI selection; CPU-owned Branch services do
-not receive GPU access.
+dataset mount, volume, internal and external ports, CPU/memory limits, and
+device policy. The healthcheck uses the internal listener. GPU services use the
+Docker `nvidia` runtime and CDI selection; CPU-owned Branch services do not
+receive GPU access.
 
 ## Editing boundary
 

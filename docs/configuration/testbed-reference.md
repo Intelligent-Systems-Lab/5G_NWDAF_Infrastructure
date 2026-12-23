@@ -69,7 +69,11 @@ coefficient.
 
 Each `mlRuntime.services.<name>` entry declares:
 
-- image family, published and container ports;
+- image family;
+- the container and Host published ports of the internal listener
+  (`containerPort`, `publishedPort`) and of the external listener
+  (`externalContainerPort`, `externalPublishedPort`); every published port in
+  the inventory must be distinct;
 - source device policy (`cpu` or `cuda:0`);
 - CPU and memory limits;
 - one named volume and its container target.
