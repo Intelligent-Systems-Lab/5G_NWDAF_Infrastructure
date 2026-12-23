@@ -48,7 +48,7 @@ def prepare(dataset, seed, model_id, interoperability):
         bundle = temporary / "seed.tar.gz"
         build_seed_bundle(destination, bundle, model_id=model_id,
                           event="X_IMAGE_CLASSIFICATION", model_interoperability=interoperability)
-        repository = ArtifactRepository(temporary / "artifacts", ArtifactSettings())
+        repository = ArtifactRepository(temporary / "artifacts", ArtifactSettings(), "http://127.0.0.1")
         repository.open()
         return repository.publish(bundle).key
 

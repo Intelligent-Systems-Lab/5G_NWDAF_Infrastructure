@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from configlib import (
+    INTERNAL_API_PORT,
     ROOT,
     dump_yaml,
     deployment_kind,
@@ -45,7 +46,7 @@ def protocol_origins(testbed, scenario):
     services = testbed["mlRuntime"]["services"]
     address = testbed["mlRuntime"]["advertisedAddress"]
     origins = {
-        unit: uri(address, services[item["backends"]["mtlf"]]["publishedPort"])
+        unit: uri(address, services[item["backends"]["mtlf"]]["externalPublishedPort"])
         for unit, item in definitions.items()
     }
     root = next(unit for unit, item in definitions.items() if item["role"] == "root")
@@ -92,12 +93,6 @@ def render_protocol_nwdaf(testbed, output, item, scenario):
     })
     native["nrfRegistrationEnabled"] = True
     native["nrfUri"] = endpoint_uri(testbed["coreServices"]["nrf"]["sbi"])
-    for service, port in (("anlf", 8090), ("mtlf", 8091)):
-        native[service]["server"].update({
-            "registerIPv4": address,
-            "bindingIPv4": address,
-            "port": port,
-        })
     capability = {
         "root": "FL_SERVER",
         "branch": "FL_SERVER_AND_CLIENT",
@@ -122,15 +117,16 @@ def render_protocol_nwdaf(testbed, output, item, scenario):
         if item["role"] == "root"
         else ["nnwdaf-mlmodeltraining"]
     )
-    native["anlfBackend"] = {"enabled": False}
     backend = testbed["mlRuntime"]["services"][item["backends"]["mtlf"]]
-    native["mtlfBackend"] = {
-        "enabled": True,
-        "endpoint": uri(
-            testbed["mlRuntime"]["advertisedAddress"],
-            backend["publishedPort"],
-        ),
-        "requestTimeout": testbed["operations"]["serviceReadyTimeoutSeconds"],
+    native["backend"] = {
+        "bindingIPv4": address,
+        "port": INTERNAL_API_PORT,
+        "requestTimeout": 35,
+        "mtlf": {
+            "endpoint": uri(
+                testbed["mlRuntime"]["advertisedAddress"], backend["publishedPort"]
+            ),
+        },
     }
     config["info"]["description"] = "Protocol-driven {} NWDAF".format(
         item["role"]
@@ -149,24 +145,28 @@ def render_protocol_pymtlf(testbed, output, item, scenario, allowed_origins):
     service = testbed["mlRuntime"]["services"][service_name]
     volume_root = service["volume"]["target"]
     public_origin = uri(
-        testbed["mlRuntime"]["advertisedAddress"], service["publishedPort"]
+        testbed["mlRuntime"]["advertisedAddress"], service["externalPublishedPort"]
     )
     config["server"] = {
         "binding_host": "0.0.0.0",
         "port": service["containerPort"],
     }
-    config["runtime"] = {"mode": "federated"}
+    config["external_server"] = {
+        "binding_host": "0.0.0.0",
+        "port": service["externalContainerPort"],
+        "base_url": public_origin,
+    }
+    config.setdefault("notification", {})["request_timeout_seconds"] = 40
+    config.setdefault("adrf", {})["discovery_timeout_seconds"] = 40
     config["containing_nwdaf"] = {
-        "internal_api_root": uri(item["sbi"]["address"], 8091),
-        "request_timeout_seconds": 30,
+        "internal_api_root": uri(item["sbi"]["address"], INTERNAL_API_PORT),
+        "request_timeout_seconds": 40,
     }
     config["storage"] = {"artifact_root": volume_root + "/artifacts"}
     config["model_state"] = {"directory": volume_root + "/model-state"}
     config["publication"] = {"directory": volume_root + "/publications"}
-    config["artifact"]["public_base_url"] = public_origin
     fl = config["federated_learning"]
     fl["workspace_root"] = volume_root + "/fl-workspaces"
-    fl["public_base_url"] = public_origin
     fl["artifact_download"] = {
         "allowed_origins": list(allowed_origins),
         "timeout_seconds": testbed["operations"]["roundTimeoutSeconds"],
@@ -176,9 +176,6 @@ def render_protocol_pymtlf(testbed, output, item, scenario, allowed_origins):
     }
     if "server" in fl:
         fl["server"].update({
-            "callback_uri": (
-                public_origin + "/internal/v1/ml-model-training/notifications"
-            ),
             "preparation_timeout_seconds": testbed["operations"][
                 "preparationTimeoutSeconds"
             ],
@@ -189,17 +186,10 @@ def render_protocol_pymtlf(testbed, output, item, scenario, allowed_origins):
                 "roundTimeoutSeconds"
             ],
             "round_count": scenario["training"]["acceptedRounds"],
-            "max_active_processes": 1,
-            "client_training": {"epochs": scenario["training"]["localEpochs"]},
         })
     if item["role"] == "root":
         fl["topology"] = {
-            "strategy": "static",
             "config_file": "topology/protocol-hierarchical.yaml",
-        }
-        fl["training_trigger"] = {
-            "degradation": {"enabled": False},
-            "private_api": {"enabled": True},
         }
         fl["experiment_recording"]["validation"] = {
             "dataset": scenario["workload"]["dataset"],
@@ -220,14 +210,10 @@ def render_protocol_pymtlf(testbed, output, item, scenario, allowed_origins):
             ],
             "use_case_context": "",
         }]
-        config["model_monitor"]["callback_uri"] = (
-            public_origin + "/internal/v1/ml-model-monitor/notifications"
-        )
     elif item["role"] == "branch":
         fl["client"]["training"]["device"] = service["device"]
         fl.pop("orchestration", None)
         fl.pop("topology", None)
-        fl.pop("training_trigger", None)
         config.pop("model_provision", None)
         config.pop("model_monitor", None)
         config.pop("accuracy_policy", None)
@@ -369,16 +355,22 @@ def render_compose(testbed, output, runtime, scenario):
             "environment": environment,
             "cpus": float(definition["cpus"]),
             "mem_limit": "{}m".format(definition["memoryMiB"]),
-            "ports": [{
-                "target": definition["containerPort"],
-                "published": str(definition["publishedPort"]),
-                "host_ip": (
-                    "${ML_BIND_ADDRESS:-"
-                    + testbed["mlRuntime"]["bindAddress"]
-                    + "}"
-                ),
-                "protocol": "tcp",
-            }],
+            "ports": [
+                {
+                    "target": definition[target],
+                    "published": str(definition[published]),
+                    "host_ip": (
+                        "${ML_BIND_ADDRESS:-"
+                        + testbed["mlRuntime"]["bindAddress"]
+                        + "}"
+                    ),
+                    "protocol": "tcp",
+                }
+                for target, published in (
+                    ("containerPort", "publishedPort"),
+                    ("externalContainerPort", "externalPublishedPort"),
+                )
+            ],
             "volumes": [
                 {
                     "type": "bind",

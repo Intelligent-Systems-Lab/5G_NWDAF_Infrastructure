@@ -32,7 +32,7 @@ The committed testbed definition requests:
 | Host memory reserve floor | 6,144 MiB |
 | Container-build overhead allowance | 2,048 MiB |
 | GPU free-memory floor for GPU config | 8,192 MiB |
-| Workspace, Docker, and VirtualBox free-space floor | 120 GiB each |
+| Workspace, Docker, and VirtualBox free-space floor | 30 GiB each |
 
 Container limits are derived from the selected generated runtime inventory.
 The Host preflight compares Guest and Host demand with available CPU, RAM,

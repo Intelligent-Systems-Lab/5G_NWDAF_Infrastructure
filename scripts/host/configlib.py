@@ -21,6 +21,8 @@ from config_hash import sha256_tree
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_SCHEMA = 2
+# Port of the single backend-facing internal API that each Go NWDAF serves.
+INTERNAL_API_PORT = 8290
 
 
 def deployment_kind(testbed):
@@ -496,10 +498,7 @@ def expected_runtime_inventory(testbed, scenario=None):
             "role": role,
             "nfInstanceId": item["nfInstanceId"],
             "sbi": dict(sbi),
-            "internalApi": {
-                "anlf": {"address": sbi["address"], "port": 8090},
-                "mtlf": {"address": sbi["address"], "port": 8091},
-            },
+            "internalApi": {"address": sbi["address"], "port": INTERNAL_API_PORT},
             "backends": dict(backends),
         })
     if coordinator is None:
@@ -528,10 +527,11 @@ def expected_runtime_inventory(testbed, scenario=None):
         service = services[name]
         if service.get("device") not in ("cpu", "cuda:0"):
             raise ValueError("mlRuntime.services.{}.device must be cpu or cuda:0".format(name))
-        port = service.get("publishedPort")
-        if not isinstance(port, int) or port in published:
-            raise ValueError("ML published ports must be unique integers")
-        published.add(port)
+        for field in ("publishedPort", "externalPublishedPort"):
+            port = service.get(field)
+            if not isinstance(port, int) or port in published:
+                raise ValueError("ML published ports must be unique integers")
+            published.add(port)
         volume = service.get("volume")
         if not isinstance(volume, dict) or set(volume) != {"name", "target"}:
             raise ValueError("mlRuntime.services.{}.volume requires name and target".format(name))
@@ -660,7 +660,11 @@ def expected_runtime_inventory(testbed, scenario=None):
             "hostContainerCpus": sum(float(item["cpus"]) for item in active_services),
             "hostContainerMemoryMiB": sum(item["memoryMiB"] for item in active_services),
             "gpuParticipants": sum(item["device"] == "cuda:0" for item in active_services),
-            "publishedPorts": sorted(item["publishedPort"] for item in active_services),
+            "publishedPorts": sorted(
+                item[field]
+                for item in active_services
+                for field in ("publishedPort", "externalPublishedPort")
+            ),
         })
     return runtime
 

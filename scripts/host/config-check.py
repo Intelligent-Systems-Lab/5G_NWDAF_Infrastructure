@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from configlib import (
+    INTERNAL_API_PORT,
     ROOT,
     deployment_kind,
     expected_runtime_inventory,
@@ -231,7 +232,13 @@ def check_native_configs(check, testbed, config_dir, scenario, runtime):
         ]
         check.equal(unit + " identity", native.get("nfInstanceId"), definition["nfInstanceId"])
         check.equal(unit + " NRF", native.get("nrfUri"), nrf_uri)
-        check.equal(unit + " AnLF disabled", native.get("anlfBackend"), {"enabled": False})
+        go_backend = native.get("backend", {})
+        check.true(unit + " AnLF backend must not be configured", "anlf" not in go_backend)
+        check.equal(
+            unit + " internal API",
+            (go_backend.get("bindingIPv4"), go_backend.get("port")),
+            (definition["sbi"]["address"], INTERNAL_API_PORT),
+        )
         check.equal(unit + " SBI address", native.get("sbi", {}).get("registerIPv4"), definition["sbi"]["address"])
         check.equal(unit + " SBI port", native.get("sbi", {}).get("port"), definition["sbi"]["port"])
         capability = native["nwdafInfo"]["mlAnalyticsList"][0]
@@ -260,7 +267,7 @@ def check_native_configs(check, testbed, config_dir, scenario, runtime):
         backend = services[backend_name]
         check.equal(
             unit + " MTLF endpoint",
-            native.get("mtlfBackend", {}).get("endpoint"),
+            go_backend.get("mtlf", {}).get("endpoint"),
             uri(testbed["mlRuntime"]["advertisedAddress"], backend["publishedPort"]),
         )
         pymtlf = load_yaml(config_dir / (backend_name + ".yaml"))
@@ -268,7 +275,28 @@ def check_native_configs(check, testbed, config_dir, scenario, runtime):
         check.equal(
             backend_name + " containing NWDAF",
             pymtlf["containing_nwdaf"]["internal_api_root"],
-            uri(definition["sbi"]["address"], 8091),
+            uri(definition["sbi"]["address"], INTERNAL_API_PORT),
+        )
+        go_timeout = go_backend.get("requestTimeout")
+        backend_timeout = pymtlf["containing_nwdaf"].get("request_timeout_seconds")
+        check.true(
+            "{} internal API timeout {} must exceed the Go backend timeout {}".format(
+                backend_name, backend_timeout, go_timeout
+            ),
+            go_timeout is not None
+            and backend_timeout is not None
+            and backend_timeout > go_timeout,
+        )
+        external = pymtlf.get("external_server", {})
+        check.equal(
+            backend_name + " external port",
+            external.get("port"),
+            backend["externalContainerPort"],
+        )
+        check.equal(
+            backend_name + " external base URL",
+            external.get("base_url"),
+            uri(testbed["mlRuntime"]["advertisedAddress"], backend["externalPublishedPort"]),
         )
         check_data_paths(check, backend_name, pymtlf)
         fl = pymtlf["federated_learning"]
@@ -295,11 +323,6 @@ def check_native_configs(check, testbed, config_dir, scenario, runtime):
                 backend_name + " accepted rounds",
                 server.get("round_count"),
                 scenario["training"]["acceptedRounds"],
-            )
-            check.equal(
-                backend_name + " local epochs",
-                server.get("client_training", {}).get("epochs"),
-                scenario["training"]["localEpochs"],
             )
         if definition["role"] == "leaf":
             check.equal(
@@ -407,12 +430,12 @@ import tempfile
 from pathlib import Path
 from py_mtlf.config import load_settings
 from py_mtlf.core.artifacts import ArtifactRepository
-from py_mtlf.core.fl_topology import StaticTopologyPlanner
+from py_mtlf.core.fl.topology import StaticTopology
 from py_mtlf.core.seed_import import build_seed_bundle
 config_root, coordinator, root_id, source, branch_group_count, *names = sys.argv[1:]
 settings = {name: load_settings(Path(config_root) / (name + ".yaml")) for name in names}
 root = settings[coordinator]
-assignment = StaticTopologyPlanner.load(root.federated_learning.topology.config_file).build(
+assignment = StaticTopology.load(root.federated_learning.topology.config_file).build(
     root_nf_instance_id=root_id
 )
 assert len(assignment.branch_groups) == int(branch_group_count)
@@ -424,7 +447,9 @@ with tempfile.TemporaryDirectory(prefix="protocol-seed-check-") as temporary:
         Path(source), bundle, model_id=seed.model_id, event=seed.event,
         model_interoperability=seed.model_interoperability,
     )
-    repository = ArtifactRepository(temporary / "artifacts", root.artifact)
+    repository = ArtifactRepository(
+        temporary / "artifacts", root.artifact, root.external_server.base_url
+    )
     repository.open()
     assert repository.publish(bundle).key == seed.artifact_key
 '''

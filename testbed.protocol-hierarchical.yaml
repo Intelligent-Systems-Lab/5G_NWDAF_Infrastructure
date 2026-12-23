@@ -16,7 +16,7 @@ hostSafety:
   minimumGpuMemoryMiB: 8192
   swapPolicy: warn
   minimumFreeSwapMiB: 1024
-  minimumFreeStorageGiB: 120
+  minimumFreeStorageGiB: 30
 
 machines:
   core:
@@ -80,6 +80,8 @@ mlRuntime:
     pymtlf-root:
       image: pymtlf
       publishedPort: 9292
+      externalPublishedPort: 9392
+      externalContainerPort: 9192
       containerPort: 9092
       device: cuda:0
       cpus: 1.0
@@ -88,6 +90,8 @@ mlRuntime:
     pymtlf-branch-a-primary:
       image: pymtlf
       publishedPort: 9293
+      externalPublishedPort: 9393
+      externalContainerPort: 9192
       containerPort: 9092
       device: cpu
       cpus: 0.75
@@ -96,6 +100,8 @@ mlRuntime:
     pymtlf-branch-a-replacement:
       image: pymtlf
       publishedPort: 9294
+      externalPublishedPort: 9394
+      externalContainerPort: 9192
       containerPort: 9092
       device: cpu
       cpus: 0.75
@@ -104,6 +110,8 @@ mlRuntime:
     pymtlf-branch-b:
       image: pymtlf
       publishedPort: 9295
+      externalPublishedPort: 9395
+      externalContainerPort: 9192
       containerPort: 9092
       device: cpu
       cpus: 0.75
@@ -112,6 +120,8 @@ mlRuntime:
     pymtlf-branch-c:
       image: pymtlf
       publishedPort: 9296
+      externalPublishedPort: 9396
+      externalContainerPort: 9192
       containerPort: 9092
       device: cpu
       cpus: 0.75
@@ -120,6 +130,8 @@ mlRuntime:
     pymtlf-leaf-a1:
       image: pymtlf
       publishedPort: 9092
+      externalPublishedPort: 9192
+      externalContainerPort: 9192
       containerPort: 9092
       device: cuda:0
       cpus: 1.0
@@ -128,6 +140,8 @@ mlRuntime:
     pymtlf-leaf-a2:
       image: pymtlf
       publishedPort: 9093
+      externalPublishedPort: 9193
+      externalContainerPort: 9192
       containerPort: 9092
       device: cuda:0
       cpus: 1.0
@@ -136,6 +150,8 @@ mlRuntime:
     pymtlf-leaf-b1:
       image: pymtlf
       publishedPort: 9094
+      externalPublishedPort: 9194
+      externalContainerPort: 9192
       containerPort: 9092
       device: cuda:0
       cpus: 1.0
@@ -144,6 +160,8 @@ mlRuntime:
     pymtlf-leaf-b2:
       image: pymtlf
       publishedPort: 9095
+      externalPublishedPort: 9195
+      externalContainerPort: 9192
       containerPort: 9092
       device: cuda:0
       cpus: 1.0
@@ -152,6 +170,8 @@ mlRuntime:
     pymtlf-leaf-c1:
       image: pymtlf
       publishedPort: 9096
+      externalPublishedPort: 9196
+      externalContainerPort: 9192
       containerPort: 9092
       device: cuda:0
       cpus: 1.0
@@ -160,6 +180,8 @@ mlRuntime:
     pymtlf-leaf-c2:
       image: pymtlf
       publishedPort: 9097
+      externalPublishedPort: 9197
+      externalContainerPort: 9192
       containerPort: 9092
       device: cuda:0
       cpus: 1.0

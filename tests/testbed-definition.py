@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the supported protocol testbed definition contract."""
 
+import copy
 import sys
 import tempfile
 from pathlib import Path
@@ -36,6 +37,22 @@ def main():
         "NFs/nrf",
         "NFs/nwdaf",
     ]
+
+    services = testbed["mlRuntime"]["services"]
+    assert runtime["capacity"]["publishedPorts"] == sorted(
+        service[field]
+        for service in services.values()
+        for field in ("publishedPort", "externalPublishedPort")
+    )
+    collision = copy.deepcopy(testbed)
+    first, second = list(collision["mlRuntime"]["services"].values())[:2]
+    second["externalPublishedPort"] = first["publishedPort"]
+    try:
+        expected_runtime_inventory(collision)
+    except ValueError as error:
+        assert "published ports" in str(error)
+    else:
+        raise AssertionError("internal/external published port collision was accepted")
 
     with tempfile.TemporaryDirectory() as temporary:
         explicit = Path(temporary) / "config"

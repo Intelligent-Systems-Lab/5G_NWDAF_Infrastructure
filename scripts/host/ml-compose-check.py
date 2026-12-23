@@ -111,12 +111,18 @@ def main():
         check.equal(name + " config-set label", labels.get("io.5g-nwdaf.config-set"), config_dir.name)
         check.equal(name + " config-hash label", labels.get("io.5g-nwdaf.config-hash"), "static-check")
 
-        ports = service.get("ports", [])
-        check.equal(name + " published port count", len(ports), 1)
-        if ports:
-            check.equal(name + " container port", ports[0].get("target"), expected["containerPort"])
-            check.equal(name + " published port", int(ports[0].get("published")), expected["publishedPort"])
-            check.equal(name + " bind address", ports[0].get("host_ip"), bind_address)
+        ports = [
+            (item.get("target"), int(item.get("published")), item.get("host_ip"))
+            for item in service.get("ports", [])
+        ]
+        check.equal(
+            name + " published ports",
+            sorted(ports),
+            sorted([
+                (expected["containerPort"], expected["publishedPort"], bind_address),
+                (expected["externalContainerPort"], expected["externalPublishedPort"], bind_address),
+            ]),
+        )
 
         mounts = service.get("volumes", [])
         config_mounts = [item for item in mounts if item.get("target") == "/etc/5g-nwdaf/config.yaml"]

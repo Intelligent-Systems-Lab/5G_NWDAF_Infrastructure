@@ -5,7 +5,7 @@
 [submodule "NFs/nwdaf"]
 	path = NFs/nwdaf
 	url = https://github.com/Intelligent-Systems-Lab/NWDAF.git
-	branch = master
+	branch = refactor/backend-interaction
 [submodule "NFs/adrf"]
 	path = NFs/adrf
 	url = https://github.com/Intelligent-Systems-Lab/adrf.git
@@ -13,4 +13,4 @@
 [submodule "ML/PyMTLF"]
 	path = ML/PyMTLF
 	url = https://github.com/Intelligent-Systems-Lab/PyMTLF.git
-	branch = main
+	branch = refactor/backend-interaction
