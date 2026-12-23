@@ -19,8 +19,8 @@ for item in runtime["nwdafs"]:
     backend = item["backends"]["mtlf"]
     print(
         item["machine"], item["unit"], item["nfInstanceId"],
-        "http://{}:{}/internal/v1/nwdaf-context".format(
-            item["internalApi"]["mtlf"]["address"], item["internalApi"]["mtlf"]["port"]
+        "http://{}:{}/internal/nwdaf-context".format(
+            item["internalApi"]["address"], item["internalApi"]["port"]
         ),
         "http://{}:{}/health/ready".format(host, services[backend]["publishedPort"]),
         sep="|",
@@ -36,7 +36,7 @@ import json, sys, urllib.request
 url, expected = sys.argv[1:]
 with urllib.request.urlopen(url, timeout=5) as response:
     body = json.load(response)
-if response.status != 200 or body.get("nfInstanceId") != expected or not body.get("processInstanceId"):
+if response.status != 200 or body.get("nfInstanceId") != expected:
     raise SystemExit("NWDAF context identity mismatch: " + url)
 PY
   vssh "$machine" "curl --fail --silent --show-error --max-time 5 '$backend_health'" >/dev/null

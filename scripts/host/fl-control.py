@@ -52,6 +52,7 @@ class Contract:
     services: tuple[str, ...]
     retained_services: tuple[str, ...]
     coordinator_service: str
+    readiness_endpoint: str
     coordinator_endpoint: str
     model_families: tuple[str, ...]
     request_timeout_seconds: int
@@ -109,11 +110,11 @@ def canonical_run_id(value: str) -> str:
     return value
 
 
-def _public_endpoint(config: dict, service: str) -> str:
-    endpoint = config.get("artifact", {}).get("public_base_url")
+def _external_endpoint(config: dict, service: str) -> str:
+    endpoint = config.get("external_server", {}).get("base_url")
     if not isinstance(endpoint, str) or not endpoint.startswith("http://"):
         raise ControlError(
-            "{} must declare an HTTP artifact.public_base_url".format(service)
+            "{} must declare an HTTP external_server.base_url".format(service)
         )
     return endpoint.rstrip("/")
 
@@ -148,11 +149,8 @@ def load_contract(testbed_name: str, explicit_config: str = "") -> Contract:
 
     server = load_yaml(config_dir / (coordinator + ".yaml"))
     orchestration = server.get("federated_learning", {}).get("orchestration", {})
-    trigger = server.get("federated_learning", {}).get("training_trigger", {})
-    if orchestration != {"mode": "hierarchical", "participant_source": "static"}:
-        raise ControlError("Root must declare hierarchical static orchestration")
-    if trigger.get("private_api", {}).get("enabled") is not True:
-        raise ControlError("Root private training trigger is disabled")
+    if orchestration != {"mode": "hierarchical"}:
+        raise ControlError("Root must declare hierarchical orchestration")
 
     families = server.get("model_provision", {}).get("seed_models")
     family_ids = tuple(
@@ -179,7 +177,11 @@ def load_contract(testbed_name: str, explicit_config: str = "") -> Contract:
         services=services,
         retained_services=tuple(runtime["resetScope"]["hostContainers"]),
         coordinator_service=coordinator,
-        coordinator_endpoint=_public_endpoint(server, coordinator),
+        readiness_endpoint="http://{}:{}".format(
+            testbed["mlRuntime"]["advertisedAddress"],
+            testbed["mlRuntime"]["services"][coordinator]["publishedPort"],
+        ),
+        coordinator_endpoint=_external_endpoint(server, coordinator),
         model_families=family_ids,
         request_timeout_seconds=min(30, round_timeout),
     )
@@ -230,7 +232,7 @@ class Controller:
         self.http = http
 
     def require_ready(self) -> None:
-        endpoint = self.contract.coordinator_endpoint
+        endpoint = self.contract.readiness_endpoint
         response = self.http.request("GET", endpoint + "/health/ready")
         if response.status != 200 or response.body.get("status") != "ready":
             raise ControlError("{} is not ready: {}".format(endpoint, _problem(response)))

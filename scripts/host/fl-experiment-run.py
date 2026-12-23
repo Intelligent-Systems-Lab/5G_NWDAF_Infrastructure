@@ -1251,12 +1251,11 @@ def initial_run_record(
         "workload": {
             **scenario["partition"],
             **scenario["training"],
-            "localEpochs": root_server["client_training"]["epochs"],
         },
         "deadlines": {
             "preparationTimeoutSeconds": operations["preparationTimeoutSeconds"],
             "roundTimeoutSeconds": operations["roundTimeoutSeconds"],
-            "mtlfBackendRequestTimeoutSeconds": root_go["mtlfBackend"]["requestTimeout"],
+            "mtlfBackendRequestTimeoutSeconds": root_go["backend"]["requestTimeout"],
             "delayExtensionPolicy": {
                 "maximumExtensions": delay_policy.get("max_extensions", 1),
                 "maximumTotalSeconds": delay_policy.get("max_extension_seconds", 300),
