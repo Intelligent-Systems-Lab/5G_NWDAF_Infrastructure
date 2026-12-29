@@ -104,4 +104,15 @@ provider_runtime_state_records() { printf '%s\n' preflight >>"$invocation_log"; 
 provider_vagrant_halt
 [ "$(<"$invocation_log")" = "$(printf '%s\n' preflight 'provider|halt')" ]
 
+: >"$invocation_log"
+provider_runtime_state_records() { printf '%s\n' preflight >>"$invocation_log"; echo 'core|running'; }
+provider_vagrant_provision
+[ "$(<"$invocation_log")" = "$(printf '%s\n' preflight 'provider|rsync' 'provider|provision')" ]
+: >"$invocation_log"
+if (provider_runtime_state_records() { echo 'core|poweroff'; }; provider_vagrant_provision) 2>/dev/null; then
+  echo "provider provisioning accepted a stopped VM" >&2
+  exit 1
+fi
+[ ! -s "$invocation_log" ]
+
 echo "PROVIDER_RUNTIME_PREFLIGHT_TEST machines=${#MACHINES[@]} provider_process=mocked status=passed"

@@ -2,10 +2,8 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
-action=${1:-show}
-testbed=${2:?usage: subscriber-data.sh validate|plan|apply|show|clear testbed [config-dir]}
-explicit_config=${3:-}
-case "$action" in validate|plan|apply|show|clear) ;; *) echo "usage: subscriber-data.sh validate|plan|apply|show|clear testbed [config-dir]" >&2; exit 2;; esac
+testbed=${1:?usage: subscriber-data.sh testbed [config-dir]}
+explicit_config=${2:-}
 
 config_dir=$(effective_config_dir "$testbed" "$explicit_config")
 mapfile -t fixture_paths < <(
@@ -24,14 +22,6 @@ PY
 )
 subscriber_fixture=${fixture_paths[0]}
 group_fixture=${fixture_paths[1]}
-fixture_hash=$(
-  {
-    sha256sum "$subscriber_fixture" | awk '{print $1}'
-    sha256sum "$group_fixture" | awk '{print $1}'
-  } |
-    sha256sum |
-    awk '{print $1}'
-)
 read -r mongo_uri mongo_database < <(PYTHONPATH="$HOST_ROOT/scripts/host" python3 - "$testbed" <<'PY'
 import sys
 from configlib import load_yaml, resolve_path
@@ -41,10 +31,9 @@ print("mongodb://{}:{}".format(endpoint["address"], endpoint["port"]), definitio
 PY
 )
 
-echo "SUBSCRIBER DATA action=$action database=$mongo_database hash=$fixture_hash"
-remote_suffix="${fixture_hash:0:16}-$$"
-remote_subscriber="/tmp/5g-nwdaf-subscribers-${remote_suffix}.json"
-remote_group="/tmp/5g-nwdaf-groups-${remote_suffix}.json"
+echo "SUBSCRIBER DATA database=$mongo_database"
+remote_subscriber="/tmp/5g-nwdaf-subscribers-$$.json"
+remote_group="/tmp/5g-nwdaf-groups-$$.json"
 uploaded=false
 cleanup() {
   if $uploaded; then
@@ -56,8 +45,7 @@ guest_upload "$subscriber_fixture" "$remote_subscriber" core
 uploaded=true
 guest_upload "$group_fixture" "$remote_group" core
 vssh core "chmod 600 '$remote_subscriber' '$remote_group'"
-printf -v command 'ACTION=%q SUBSCRIBER_FIXTURE=%q GROUP_FIXTURE=%q mongosh --quiet %q --file %q' \
-  "$action" \
+printf -v command 'SUBSCRIBER_FIXTURE=%q GROUP_FIXTURE=%q mongosh --quiet %q --file %q' \
   "$remote_subscriber" \
   "$remote_group" \
   "$mongo_uri/$mongo_database" \

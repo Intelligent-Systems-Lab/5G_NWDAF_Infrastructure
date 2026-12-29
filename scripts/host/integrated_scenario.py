@@ -26,6 +26,8 @@ from integrated_timeline import Timeline
 INITIAL_MODEL_ID = 1
 # What a Client may ask to extend a deadline by, per the Root's delay policy.
 EXTENSION_SECONDS = 300
+# How long a record may follow the log line of the same moment.
+RECORD_DELAY_SECONDS = 15
 
 
 def seconds(value: float) -> timedelta:
@@ -264,17 +266,23 @@ class Scenario:
             lambda: self.timeline.of("validation_evaluated", processId=self.process_id),
             prepared["time"] + seconds((rounds + 1) * self.round_timeout + EXTENSION_SECONDS),
         )
-        for node in (self.root, *self.branches):
-            completed = len(
-                self.timeline.of(
-                    "round_aggregated",
-                    node=node.name,
-                    processId=self.process_id,
-                    accepted=True,
-                )
-            )
-            if completed != rounds:
-                raise RuntimeError(f"{node.name} aggregated {completed} rounds, not {rounds}")
+
+        def completed() -> dict[str, int]:
+            return {
+                node.name: len(self.timeline.of(
+                    "round_aggregated", node=node.name, processId=self.process_id, accepted=True
+                ))
+                for node in (self.root, *self.branches)
+            }
+
+        # The records are read less often than the log that ended the wait above.
+        deadline = utc_time() + seconds(RECORD_DELAY_SECONDS)
+        while min(completed().values()) < rounds and utc_time() < deadline:
+            time.sleep(0.5)
+            self.poll()
+        for name, count in completed().items():
+            if count != rounds:
+                raise RuntimeError(f"{name} aggregated {count} rounds, not {rounds}")
         self.passed(4, f"{rounds} rounds aggregated by the Root and by each Branch")
 
     def validated(self) -> None:

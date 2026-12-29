@@ -16,7 +16,7 @@ require_testbed = @source scripts/host/lib.sh; require_testbed_selection "$(TEST
 .PHONY: help help-advanced help-dev help-all experiment-validate experiment-start experiment-status experiment-stop \
 	config-create config-validate dataset-validate reset-show reset test \
 	dataset-generate dataset-show \
-	ml-start ml-status ml-stop vm-up vm-status vm-halt \
+	ml-start ml-status ml-stop vm-up vm-provision vm-status vm-halt \
 	services-start services-status services-stop \
 	fl-training-start fl-training-status fl-experiment-run fl-analysis \
 	fl-experiment-collect integrated-run radio-start observe logs \
@@ -32,6 +32,7 @@ help:
 	@echo "  make experiment-status [TESTBED=...] [CONFIG_DIR=...]  Show the complete experiment state"
 	@echo "  make logs TESTBED=... [SERVICE=...]                  Follow selected logs; defaults to all"
 	@echo "  make experiment-stop [TESTBED=...] [CONFIG_DIR=...]    Stop processes but retain state and VMs"
+	@echo "  make vm-provision [TESTBED=...]                         Install what the selected deployment needs in running VMs"
 	@echo "  make vm-halt [TESTBED=...]                             Gracefully power off the selected VMs"
 	@echo ""
 	@echo "More commands: make help-advanced | help-dev | help-all"
@@ -146,6 +147,9 @@ vm-up:
 
 vm-status:
 	@source scripts/host/lib.sh; require_testbed_selection "$(TESTBED)"; TESTBED="$(TESTBED)" provider_runtime_state_records
+
+vm-provision:
+	@source scripts/host/lib.sh; require_testbed_selection "$(TESTBED)"; TESTBED="$(TESTBED)" provider_vagrant_provision
 
 vm-halt:
 	@source scripts/host/lib.sh; require_testbed_selection "$(TESTBED)"; TESTBED="$(TESTBED)" provider_vagrant_halt

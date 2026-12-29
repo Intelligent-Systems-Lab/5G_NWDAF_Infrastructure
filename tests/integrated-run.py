@@ -5,18 +5,24 @@ The timeline and traffic cases are ported from nwdaf-resources commit
 8cb4a72e5b1f1104febb528e8bebce0377bc3833 (deployments/integrated_fl/checks/test_integrated.py).
 """
 
+import contextlib
+import importlib.util
+import io
 import json
+import os
 import sys
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "host"))
 
 import integrated_collect  # noqa: E402
+import integrated_scenario  # noqa: E402
 from configlib import load_yaml  # noqa: E402
 from integrated_scenario import Scenario  # noqa: E402
 from integrated_timeline import (  # noqa: E402
@@ -274,11 +280,133 @@ def check_stream():
             raise AssertionError("an unreadable source went unnoticed")
 
 
+def check_container_log():
+    """A container log goes on after its reader ended, without a gap or a repeated line."""
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        docker = directory / "docker"
+        docker.write_text(
+            "#!/bin/sh\n"
+            "n=$(cat {0}/count 2>/dev/null || echo 0); echo $((n + 1)) > {0}/count\n"
+            "echo \"$5\" >> {0}/since\n"
+            "echo 2026-01-02T03:00:00.000000001Z first\n"
+            "echo 2026-01-02T03:00:00.000000002Z second >&2\n"
+            "[ $n = 0 ] && {{ echo 'the daemon has gone' >&2; exit 1; }}\n"
+            "echo 2026-01-02T03:00:00.000000002Z third\n"
+            "echo '2026-01-02T03:00:00.000000003Z '\n"
+            "exec sleep 60\n".format(directory), encoding="utf-8",
+        )
+        docker.chmod(0o755)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = "{}:{}".format(directory, path)
+        try:
+            collector = integrated_collect.Collector(directory, ssh_configs=directory)
+            collector.follow_container_log("pymtlf-root", "id", "2026-01-02T03:00:00Z")
+            log = directory / "logs" / "pymtlf-root.log"
+            deadline = time.monotonic() + 10
+            while log.read_text().count("\n") < 4 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            interruptions = collector.interruptions()
+            collector.close()
+        finally:
+            os.environ["PATH"] = path
+        assert log.read_text() == "first\nsecond\nthird\n\n", log.read_text()
+        assert interruptions == {"log-pymtlf-root": {"count": 1, "last": "the daemon has gone"}}
+        assert (directory / "since").read_text().splitlines()[:2] == [
+            "2026-01-02T03:00:00Z", "2026-01-02T03:00:00.000000002Z",
+        ]
+
+
+def check_late_records():
+    """The records of the last round may be read after the log of the validation."""
+    settings = load_yaml(ROOT / "experiments/integrated-hierarchical/smoke.yaml")
+    for late in (True, False):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "live").mkdir()
+            scenario = Scenario(TESTBED, settings, directory,
+                                check_health=lambda: None, delete_analytics=lambda leaf: None)
+            scenario.process_id = PROCESS
+            add = scenario.timeline.add
+            now = datetime.now(timezone.utc)
+            add({"time": now, "type": "preparation_complete", "processId": PROCESS}, "root")
+            add({"time": now, "type": "validation_evaluated", "processId": PROCESS}, "root")
+
+            def aggregated(node, number):
+                add({"time": now, "type": "round_aggregated", "processId": PROCESS,
+                     "round": number, "accepted": True}, node)
+
+            for number in range(scenario.rounds):
+                for node in ("root", "branch-a", "branch-b"):
+                    if (node, number) != ("root", scenario.rounds - 1):
+                        aggregated(node, number)
+            polls = []
+
+            def poll():
+                polls.append(1)
+                if late and len(polls) == 3:
+                    aggregated("root", scenario.rounds - 1)
+
+            scenario.poll = poll
+            integrated_scenario.RECORD_DELAY_SECONDS = 5 if late else 0.1
+            try:
+                scenario.rounds_completed()
+            except RuntimeError as error:
+                assert not late and "root aggregated 2 rounds, not 3" in str(error), error
+            else:
+                assert late, "a missing round went unnoticed"
+
+
+def check_finish():
+    """The summary comes last and tells of a failed cleanup."""
+    spec = importlib.util.spec_from_file_location(
+        "integrated_experiment_run", ROOT / "scripts/host/integrated-experiment-run.py"
+    )
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    for started, failure, broken, expected, steps in (
+        (True, None, False, None, ["stop", "reset", "close", "results"]),
+        (True, "x", False, "x", ["stop", "close", "results"]),
+        (True, None, True, "cleanup failed: no reset", ["stop", "reset", "close", "results"]),
+        (False, "x", False, "x", ["close", "results"]),
+    ):
+        done = []
+
+        def reset():
+            done.append("reset")
+            if broken:
+                raise RuntimeError("no reset")
+
+        run = runner.IntegratedRun.__new__(runner.IntegratedRun)
+        run.runtime_started, run.keep_state, run.callbacks = started, False, None
+        run.directory = Path("results")
+        run.scenario = SimpleNamespace(timeline=SimpleNamespace(
+            poll=lambda: None, add=lambda item, node: None,
+        ))
+        run.environment = SimpleNamespace(
+            stop_all=lambda: done.append("stop"), reset=reset,
+            transport=SimpleNamespace(close=lambda: None),
+        )
+        run.collector = SimpleNamespace(
+            interruptions=dict, close=lambda: done.append("close"),
+        )
+        results = []
+        run.write_results = lambda value, finished, interruptions: (
+            done.append("results"), results.append(value)
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert run.finish(failure) == expected
+        assert (done, results) == (steps, [expected])
+
+
 def main():
     check_times()
     check_timeline()
     check_traffic()
     check_stream()
+    check_container_log()
+    check_late_records()
+    check_finish()
     print("INTEGRATED_RUN_TEST status=passed")
     return 0
 

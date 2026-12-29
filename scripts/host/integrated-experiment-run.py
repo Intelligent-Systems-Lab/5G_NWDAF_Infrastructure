@@ -21,6 +21,7 @@ import threading
 import time
 import urllib.request
 from collections import deque
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -241,8 +242,9 @@ class IntegratedRun:
             ).strip().rpartition("-- cursor: ")[2]
             self.collector.follow_journal(machine, names, cursor)
         self.describe()
-        self.runtime_started = True
+        # A start that fails stops what it started, and nothing that ran before.
         environment.start()
+        self.runtime_started = True
         self.follow_containers()
         scenario.say("core network, ADRF, NWDAFs and backends are ready")
         mongodb = self.testbed["coreServices"]["mongodb"]["endpoint"]
@@ -396,7 +398,9 @@ class IntegratedRun:
                 known["peakUsedMiB"] = max(known["peakUsedMiB"], value["usedMiB"])
         return peak
 
-    def write_results(self, failure: str | None) -> None:
+    def write_results(
+        self, failure: str | None, finished: datetime, interruptions: dict[str, dict]
+    ) -> None:
         scenario = self.scenario
         rows = self.traffic.rows() if self.traffic.anchors else []
         path = self.directory / "traffic.jsonl"
@@ -409,7 +413,7 @@ class IntegratedRun:
             "status": "passed" if failure is None else "failed",
             "failure": failure,
             "startedAt": timestamp(scenario.started),
-            "finishedAt": timestamp(utc_time()),
+            "finishedAt": timestamp(finished),
             "steps": scenario.steps,
             "processId": process_id,
             "phases": fl_phases(events, process_id) if process_id else None,
@@ -426,7 +430,7 @@ class IntegratedRun:
             "phaseWape": scenario.phase_wape,
             "missingUeReports": missing_reports(rows, self.ues_per_area),
             "guestMemory": self.memory(),
-            "interruptions": self.collector.interruptions() if self.collector else {},
+            "interruptions": interruptions,
             "configIdentity": self.manifest["scenario"],
             "versions": self.versions,
         }
@@ -458,31 +462,43 @@ class IntegratedRun:
             # The rest of the message holds log tails, which the logs themselves keep.
             failure = str(error).partition("\n")[0]
         finally:
-            self.finish(failure)
+            failure = self.finish(failure)
         return 0 if failure is None else 1
 
-    def finish(self, failure: str | None) -> None:
-        """Write the results, stop the runtime, and after a passed run clear its state."""
+    def finish(self, failure: str | None) -> str | None:
+        """Stop the runtime, clear the state of a passed run, and write the results last.
+
+        Returns the failure of the run, which can also be one of the cleanup.
+        """
+        finished = utc_time()
+        interruptions = self.collector.interruptions() if self.collector else {}
         try:
-            self.write_results(failure)
+            # What was read since the last poll, also when a stopped process ended the run.
+            self.scenario.timeline.poll()
+        except Exception as error:
+            print("The last events could not be read: {}".format(error))
+        self.scenario.timeline.add({"time": finished, "type": "run_stopping"}, "root")
+        try:
+            if self.runtime_started:
+                self.environment.stop_all()
+                if failure is None and not self.keep_state:
+                    self.environment.reset()
+        except Exception as error:
+            print("\nCLEANUP FAILED: {}".format(error), flush=True)
+            failure = failure or "cleanup failed: " + str(error).partition("\n")[0]
         finally:
-            try:
-                if self.runtime_started:
-                    self.environment.stop_all()
-                    if failure is None and not self.keep_state:
-                        self.environment.reset()
-                    elif failure is not None:
-                        print("The databases and volumes were kept; use make reset before the "
-                              "next run.")
-            finally:
-                if self.collector is not None:
-                    self.collector.close()
-                if self.callbacks is not None:
-                    self.callbacks.close()
-                self.environment.transport.close()
+            if self.collector is not None:
+                self.collector.close()
+            if self.callbacks is not None:
+                self.callbacks.close()
+            self.environment.transport.close()
+            self.write_results(failure, finished, interruptions)
+        if failure is not None and self.runtime_started:
+            print("The databases and volumes were kept; use make reset before the next run.")
         print("RESULT status={} directory={}".format(
             "passed" if failure is None else "failed", self.directory
         ), flush=True)
+        return failure
 
 
 def main() -> int:

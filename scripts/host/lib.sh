@@ -308,6 +308,20 @@ provider_vagrant_halt() {
   ) 9>"$lock_root/vagrant-halt.lock"
 }
 
+provider_vagrant_provision() {
+  local lock_root=${XDG_RUNTIME_DIR:-/tmp}/5g-nwdaf-infrastructure-$UID
+  require_provider_host_context || return
+  mkdir -p "$lock_root" && chmod 700 "$lock_root" || {
+    echo "provider runtime preflight cannot secure lifecycle lock directory: $lock_root" >&2
+    return 1
+  }
+  (
+    flock 9 || return
+    assert_selected_provider_running || return
+    provider_vagrant rsync && provider_vagrant provision
+  ) 9>"$lock_root/vagrant-up.lock"
+}
+
 vm_log_sources() {
   local machine=$1 filter=$2 config_dir=${3:-} logical unit unit_lines
   local -a template_units=()
@@ -702,7 +716,7 @@ assert_ml_runtime_identity() {
     start) policy_args+=(--allow-stopped-selected-mismatch) ;;
     *) echo "invalid ML identity policy: $policy" >&2; return 2 ;;
   esac
-  project=$(ml_project_name)
+  project=$(ml_project_name "$testbed")
   service_lines=$(config_host_containers "$config_dir")
   retained_service_lines=$(config_reset_host_containers "$config_dir")
   volume_lines=$(config_reset_ml_volume_records "$config_dir")

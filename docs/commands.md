@@ -36,10 +36,11 @@ These commands are Host-side and do not contact Vagrant or VirtualBox.
 | --- | --- |
 | `experiment-validate` | Check Host, component, config, dataset, Compose, capacity, and Vagrant definition prerequisites. |
 | `vm-up` | Create or start and provision the exact selected VMs. |
+| `vm-provision` | Copy the source into the selected running VMs and provision them again, such as for another deployment. |
 | `vm-status` | Read the exact selected provider state. |
 | `vm-halt` | Gracefully halt the exact selected VMs. |
 
-All four targets contact the real provider, including validation and status.
+All five targets contact the real provider, including validation and status.
 Run them only through the repository entrypoints in the approved Host context.
 
 ## Process lifecycle
@@ -68,6 +69,8 @@ lifecycle itself; do not pre-start processes before calling the runner.
 | `fl-training-status` | same `RUN_ID`; optional `MODEL_FAMILY_ID` | Read the training resource state. |
 | `fl-experiment-run` | `RUN_NAME=<safe-name>` | Run the complete single-experiment lifecycle and evidence collection. |
 | `fl-experiment-collect` | the same `RUN_NAME` | Resume collection from a compatible existing checkpoint without retraining. |
+| `integrated-run` | `RUN_NAME=<safe-name>` | Run one scenario of the [integrated deployment](integrated-hierarchical.md). |
+| `radio-start` | none | Start the gNBs and then the UEs of a running integrated deployment, one tracking area after another. |
 | `fl-series-run` | `WORKLOAD`, `SEEDS`, `CONDITIONS`, `RUN_PREFIX` | Sequentially invoke config, dataset, and single-run flow for formal slots. |
 
 `RUN_NAME` must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. The single-run command

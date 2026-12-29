@@ -53,9 +53,8 @@ export TESTBED=testbed.integrated-hierarchical.yaml
 make vm-up
 ```
 
-VMs that were provisioned for the other deployment only get the 5G core, the UPF with its
-kernel module, and UERANSIM after `vagrant rsync` and `vagrant provision` of the three
-machines, run with `TESTBED` set as above.
+VMs that were provisioned for the other deployment get the 5G core, the UPF with its kernel
+module, and UERANSIM from `make vm-provision`.
 
 ## Run
 
@@ -67,7 +66,8 @@ make integrated-run CONFIG_DIR=config/local/integrated-smoke RUN_NAME=<name>
 
 The runner validates the inputs, starts everything, checks nine steps, stops the processes,
 and clears the deployment's databases and volumes. After a failed run it keeps them; review
-`make reset-show` and use `make reset` before the next run.
+`make reset-show` and use `make reset` before the next run. To keep them after a passed run,
+call `scripts/host/integrated-experiment-run.py` with the same values and `--keep-state`.
 
 ## Results
 
@@ -82,6 +82,6 @@ and clears the deployment's databases and volumes. After a failed run it keeps t
 | `records/` | the experiment records of the Root and Branches |
 | `resources.jsonl` | memory in use of each VM, every five seconds |
 | `timeline.jsonl`, `traffic.jsonl` | the events and traffic in time order; written at the end |
-| `summary.json` | status, steps, phases, rounds, WAPE, and revisions; written last |
+| `summary.json` | status, steps, phases, rounds, WAPE, and revisions; written last, after the processes have stopped |
 
 `5g-viz` can follow this directory during the run and replay it afterwards.

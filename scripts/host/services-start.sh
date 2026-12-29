@@ -85,7 +85,7 @@ start_machine_units "$core_machine" core
 start_machine_units "$core_machine" nwdaf
 start_path_units nwdaf
 if [ "$(config_deployment_kind "$config_dir")" = integrated-hierarchical ]; then
-  "$HOST_ROOT/scripts/host/subscriber-data.sh" apply "$testbed" "$config_dir"
+  "$HOST_ROOT/scripts/host/subscriber-data.sh" "$testbed" "$config_dir"
 fi
 "$HOST_ROOT/scripts/host/registration-check.sh" "$testbed" "$config_dir"
 trap - EXIT

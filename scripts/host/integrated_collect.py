@@ -12,9 +12,11 @@ import shlex
 import subprocess
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 
+CONTAINER_LINE = re.compile(r"(\d{4}-\d\d-\d\dT\S+Z) ?(.*)$", re.DOTALL)
 RETRY_SECONDS = 1
 HEALTH_SECONDS = 5
 # How long the state of the run's processes may be unknown, such as after a lost connection.
@@ -147,7 +149,6 @@ class Collector:
         self.states: dict[str, tuple[bool, int]] = {}
         self._lock = threading.Lock()
         self._files: dict[Path, object] = {}
-        self._log_processes: list[subprocess.Popen] = []
         self._health: list[Stream] = []
         for name in ("logs", "records", "live"):
             (directory / name).mkdir(parents=True, exist_ok=True)
@@ -204,12 +205,35 @@ class Collector:
         """A container's log as logs/<service>.log, from the time it was started; a container
         that is started again keeps the log of the run before."""
         path = self.directory / "logs" / (service + ".log")
-        with path.open("wb") as stream:
-            process = subprocess.Popen(
-                ["docker", "logs", "--follow", "--since", since, container],
-                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
-            )
-        self._log_processes.append(process)
+        path.touch()
+        position = {"since": since}
+        # The last lines, some of which a follower that is started again repeats.
+        recent: deque[str] = deque(maxlen=1000)
+        repeated: set[str] = set()
+
+        def command() -> list[str]:
+            repeated.clear()
+            repeated.update(recent)
+            return [
+                "sh", "-c", 'exec docker logs --follow --timestamps --since "$1" "$2" 2>&1',
+                "sh", position["since"], container,
+            ]
+
+        def handle(line: str) -> None:
+            # Docker's own messages have no time.
+            match = CONTAINER_LINE.match(line)
+            if match is None:
+                stream.last_message = line
+                return
+            if line in repeated:
+                return
+            recent.append(line)
+            position["since"] = match[1]
+            self._write(path, match[2] + "\n")
+
+        stream = Stream("log-" + service, command, handle)
+        self.streams.append(stream)
+        stream.start()
 
     def follow_records(self, node: str, container: str, state: str) -> None:
         """A coordinator's experiment records as records/<node>/, and the Root's final
@@ -324,12 +348,6 @@ class Collector:
             stream.stopping.set()
         for stream in self.streams:
             stream.stop()
-        for process in self._log_processes:
-            try:
-                process.wait(5)
-            except subprocess.TimeoutExpired:
-                process.terminate()
-                process.wait()
         for stream in self._files.values():
             stream.close()
         self._files.clear()
