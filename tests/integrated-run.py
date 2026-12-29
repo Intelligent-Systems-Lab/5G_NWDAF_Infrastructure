@@ -381,7 +381,7 @@ def check_finish():
         run.runtime_started, run.keep_state, run.callbacks = started, False, None
         run.directory = Path("results")
         run.scenario = SimpleNamespace(timeline=SimpleNamespace(
-            poll=lambda: None, add=lambda item, node: None,
+            poll=lambda: None,
         ))
         run.environment = SimpleNamespace(
             stop_all=lambda: done.append("stop"), reset=reset,

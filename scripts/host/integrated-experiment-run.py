@@ -477,7 +477,6 @@ class IntegratedRun:
             self.scenario.timeline.poll()
         except Exception as error:
             print("The last events could not be read: {}".format(error))
-        self.scenario.timeline.add({"time": finished, "type": "run_stopping"}, "root")
         try:
             if self.runtime_started:
                 self.environment.stop_all()
