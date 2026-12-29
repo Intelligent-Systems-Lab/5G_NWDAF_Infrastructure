@@ -48,7 +48,7 @@ class Contract:
     config_dir: Path
     config_set: str
     config_hash: str
-    training_mode: str
+    training_topology: str
     services: tuple[str, ...]
     retained_services: tuple[str, ...]
     coordinator_service: str
@@ -149,8 +149,8 @@ def load_contract(testbed_name: str, explicit_config: str = "") -> Contract:
 
     server = load_yaml(config_dir / (coordinator + ".yaml"))
     orchestration = server.get("federated_learning", {}).get("orchestration", {})
-    if orchestration != {"mode": "hierarchical"}:
-        raise ControlError("Root must declare hierarchical orchestration")
+    if orchestration != {"trigger": "api", "topology": "file"}:
+        raise ControlError("Root must declare API-triggered file topology orchestration")
 
     families = server.get("model_provision", {}).get("seed_models")
     family_ids = tuple(
@@ -173,7 +173,7 @@ def load_contract(testbed_name: str, explicit_config: str = "") -> Contract:
         config_dir=config_dir,
         config_set=config_dir.name,
         config_hash=sha256_tree(config_dir),
-        training_mode="hierarchical",
+        training_topology="file",
         services=services,
         retained_services=tuple(runtime["resetScope"]["hostContainers"]),
         coordinator_service=coordinator,
@@ -290,23 +290,22 @@ class Controller:
         if family is not None and body.get("modelFamilyId") != family:
             raise ControlError("training resource model family mismatch")
         if (
-            body.get("mode") != self.contract.training_mode
-            or body.get("participantSource") != "static"
+            body.get("topology") != self.contract.training_topology
             or body.get("triggerSource") != "private_api"
         ):
             raise ControlError(
-                "training resource is not hierarchical static private-API flow"
+                "training resource is not a file topology private-API flow"
             )
         return body
 
 
 def _print_training(value: dict) -> None:
     print(
-        "FL TRAINING request={} family={} mode={} participants={} state={} current_round={} completed_rounds={} candidate={} failure_cause={} failure_detail={}".format(
+        "FL TRAINING request={} family={} topology={} trigger={} state={} current_round={} completed_rounds={} candidate={} failure_cause={} failure_detail={}".format(
             value.get("requestId", "unknown"),
             value.get("modelFamilyId", "unknown"),
-            value.get("mode", "unknown"),
-            value.get("participantSource", "unknown"),
+            value.get("topology", "unknown"),
+            value.get("triggerSource", "unknown"),
             value.get("state", "unknown"),
             value.get("currentRound", "none"),
             value.get("completedRounds", "none"),

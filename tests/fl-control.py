@@ -43,7 +43,7 @@ def contract():
         config_dir=ROOT,
         config_set="selected",
         config_hash="identity",
-        training_mode="hierarchical",
+        training_topology="file",
         services=("pymtlf-root", "pymtlf-leaf-a1"),
         retained_services=("pymtlf-root", "pymtlf-leaf-a1"),
         coordinator_service="pymtlf-root",
@@ -58,8 +58,7 @@ def training_body(**changes):
     value = {
         "requestId": RUN_ID,
         "modelFamilyId": "image-classification-mnist",
-        "mode": "hierarchical",
-        "participantSource": "static",
+        "topology": "file",
         "triggerSource": "private_api",
         "state": "PREPARING",
     }
@@ -162,13 +161,13 @@ def main():
         RUN_ID, None
     )["requestId"] == RUN_ID
 
-    invalid = FakeHttp([response(200, **training_body(mode="flat"))])
+    invalid = FakeHttp([response(200, **training_body(topology="none"))])
     try:
         MODULE.Controller(contract(), invalid).training_status(RUN_ID)
     except MODULE.ControlError as exc:
-        assert "hierarchical" in str(exc)
+        assert "file topology" in str(exc)
     else:
-        raise AssertionError("non-hierarchical training resource was accepted")
+        raise AssertionError("training resource with another topology was accepted")
 
     print("FL_CONTROL_TEST protocol_training_contract status=passed")
     return 0

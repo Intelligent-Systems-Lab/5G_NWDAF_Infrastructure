@@ -9,8 +9,8 @@
 [submodule "NFs/adrf"]
 	path = NFs/adrf
 	url = https://github.com/Intelligent-Systems-Lab/adrf.git
-	branch = main
+	branch = feat/integrated-hierarchical-fl
 [submodule "ML/PyMTLF"]
 	path = ML/PyMTLF
 	url = https://github.com/Intelligent-Systems-Lab/PyMTLF.git
-	branch = refactor/backend-interaction
+	branch = feat/integrated-hierarchical-fl
