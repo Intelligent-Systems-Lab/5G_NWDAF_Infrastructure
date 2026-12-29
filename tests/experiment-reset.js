@@ -90,6 +90,10 @@ class Database {
     return this.collections[name];
   }
 
+  getCollectionNames() {
+    return Object.keys(this.collections);
+  }
+
   getSiblingDB(name) {
     return this.siblings[name];
   }
@@ -142,4 +146,24 @@ assert.deepEqual(remainingUris, [
   `http://nrf/nnrf-nfm/v1/nf-instances/${unrelated}`,
 ]);
 assert.equal(urilist.documents.length, 1);
+
+// A deployment with its own core database clears all of it, but never the shared one.
+const resetScript = path.resolve(__dirname, "../scripts/guest/experiment-reset.js");
+function runReset(name, collections) {
+  global.db = new Database(name, collections, {adrf});
+  process.env.NRF_COLLECTIONS = "*";
+  delete require.cache[resetScript];
+  require(resetScript);
+}
+const ownCollections = () => ({
+  NfProfile: new Collection([{nfInstanceId: selectedNwdaf}]),
+  urilist: new Collection([]),
+  "policyData.ues.amData": new Collection([{ueId: "imsi-1"}]),
+});
+const own = ownCollections();
+runReset("free5gc_integrated", own);
+assert.ok(Object.values(own).every(collection => collection.documents.length === 0));
+const shared = ownCollections();
+assert.throws(() => runReset("free5gc", shared), /shared core database/);
+assert.equal(shared["policyData.ues.amData"].documents.length, 1);
 console.log("EXPERIMENT_RESET_TEST status=passed stale_profile_uri_cleanup=exact");

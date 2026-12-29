@@ -2,9 +2,9 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
-project=$(ml_project_name)
 testbed=${1:?usage: ml-status.sh testbed [config-dir]}
 explicit_config=${2:-}
+project=$(ml_project_name "$testbed")
 config_dir=$(effective_config_dir "$testbed" "$explicit_config")
 services=$(config_host_containers "$config_dir" | paste -sd, -)
 retained_services=$(config_reset_host_containers "$config_dir" | paste -sd, -)

@@ -3,15 +3,21 @@ set -euo pipefail
 
 HOST_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 MACHINES=()
+UNUSED_MACHINES=()
 
 select_testbed_machines() {
-  local testbed=$1 machine_lines
+  local testbed=$1 machine_lines unused_line
   machine_lines=$(PYTHONPATH="$HOST_ROOT/scripts/host" python3 - "$testbed" <<'PY'
 import sys
 from configlib import load_yaml, resolve_path, selected_machine_names
-print(*selected_machine_names(load_yaml(resolve_path(sys.argv[1]))), sep="\n")
+definition = load_yaml(resolve_path(sys.argv[1]))
+print(*definition.get("unusedMachines", []))
+print(*selected_machine_names(definition), sep="\n")
 PY
   ) || return
+  unused_line=${machine_lines%%$'\n'*}
+  machine_lines=${machine_lines#*$'\n'}
+  read -r -a UNUSED_MACHINES <<<"$unused_line"
   [ -n "$machine_lines" ] || {
     echo "selected TESTBED machine inventory is empty" >&2
     return 1
@@ -87,7 +93,7 @@ provider_machine_uuid_records() {
     for entry in "$metadata_root"/*; do
       [ -e "$entry" ] || continue
       machine=${entry##*/}
-      [[ " ${MACHINES[*]} " == *" $machine "* ]] || {
+      [[ " ${MACHINES[*]} ${UNUSED_MACHINES[*]} " == *" $machine "* ]] || {
         echo "unexpected Vagrant machine metadata: $machine" >&2
         return 1
       }
@@ -414,6 +420,10 @@ ue_readiness_states() {
   printf '%s|%s\n' "$registration" "$pdu_session"
 }
 
+radio_unit() {
+  [[ "$1" == gnb-* || "$1" =~ ^ue[0-9]+$ ]]
+}
+
 vssh() {
   local machine=$1 command=$2
   local lock_root=${XDG_RUNTIME_DIR:-/tmp}/5g-nwdaf-infrastructure-$UID
@@ -511,7 +521,16 @@ PY
 }
 
 ml_project_name() {
-  local project=${ML_PROJECT_NAME:-5g-nwdaf-infrastructure}
+  local testbed=${1:-${TESTBED:-}} project=${ML_PROJECT_NAME:-}
+  if [ -z "$project" ] && [ -n "$testbed" ]; then
+    project=$(PYTHONPATH="$HOST_ROOT/scripts/host" python3 - "$testbed" <<'PY'
+import sys
+from configlib import DEFAULT_ML_PROJECT, load_yaml, resolve_path
+print(load_yaml(resolve_path(sys.argv[1]))["mlRuntime"].get("project", DEFAULT_ML_PROJECT))
+PY
+    ) || return
+  fi
+  project=${project:-5g-nwdaf-infrastructure}
   [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
     echo "invalid ML project name: $project" >&2
     return 2

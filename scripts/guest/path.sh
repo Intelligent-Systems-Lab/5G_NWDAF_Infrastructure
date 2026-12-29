@@ -29,19 +29,53 @@ stage() {
 IFS=, read -r -a selected_services <<<"$inventory"
 [ "${#selected_services[@]}" -gt 0 ] || { echo "path service inventory is empty" >&2; exit 2; }
 
+build_gtp5g() {
+  apt-get update
+  apt-get install -y --no-install-recommends "linux-headers-$(uname -r)"
+  stage kernel/gtp5g gtp5g
+  make -C "$work_root/gtp5g" clean
+  make -C "$work_root/gtp5g"
+  if lsmod | grep -q '^gtp5g '; then
+    modprobe --remove gtp5g
+  fi
+  make -C "$work_root/gtp5g" install
+}
+
+build_ueransim() {
+  apt-get install -y --no-install-recommends cmake libsctp-dev lksctp-tools
+  stage RAN/UERANSIM ueransim
+  cmake -S "$work_root/ueransim" -B "$work_root/ueransim/build" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$work_root/ueransim/build" --parallel "$(nproc)"
+  install -m 0755 "$work_root/ueransim/build/nr-gnb" "$work_root/ueransim/build/nr-ue" "$bin_root/"
+}
+
+build_go() {
+  local source=$1 name=$2
+  stage "$source" "$name"
+  runuser -u 5g-nwdaf -- env PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin \
+    go -C "$work_root/$name" build -trimpath -o "$work_root/$name/$name" ./cmd
+  install -m 0755 "$work_root/$name/$name" "$bin_root/$name"
+}
+
 build_selected() {
-  local service need_nwdaf=false
+  local service need_nwdaf=false need_upf=false need_ueransim=false
   for service in "${selected_services[@]}"; do
     case "$service" in
       nwdaf-*) need_nwdaf=true ;;
+      upf-*) need_upf=true ;;
+      gnb-*|ue[0-9]*) need_ueransim=true ;;
       *) echo "unsupported path service: $service" >&2; exit 2 ;;
     esac
   done
+  if $need_upf; then
+    build_gtp5g
+    build_go NFs/upf upf
+  fi
   if $need_nwdaf; then
-    stage NFs/nwdaf nwdaf
-    runuser -u 5g-nwdaf -- env PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin \
-      go -C "$work_root/nwdaf" build -trimpath -o "$work_root/nwdaf/nwdaf" ./cmd
-    install -m 0755 "$work_root/nwdaf/nwdaf" "$bin_root/nwdaf"
+    build_go NFs/nwdaf nwdaf
+  fi
+  if $need_ueransim; then
+    build_ueransim
   fi
 }
 

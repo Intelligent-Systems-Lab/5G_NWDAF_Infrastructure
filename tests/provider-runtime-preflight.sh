@@ -79,6 +79,20 @@ if provider_vm_up_preflight "$metadata_root" >/dev/null 2>&1; then
   exit 1
 fi
 
+# A definition may leave out VMs that exist only when it lists them.
+(
+  select_testbed_machines testbed.integrated-hierarchical.yaml
+  records=$(provider_machine_uuid_records "$metadata_root")
+  [ "$(cut -d'|' -f1 <<<"$records" | paste -sd,)" = core,path-a,path-b ]
+  UNUSED_MACHINES=()
+  if provider_machine_uuid_records "$metadata_root" >/dev/null 2>&1; then
+    echo "provider preflight accepted an undeclared VM" >&2
+    exit 1
+  fi
+)
+[ "$(ml_project_name testbed.integrated-hierarchical.yaml)" = 5g-nwdaf-integrated ]
+[ "$(ml_project_name)" = 5g-nwdaf-infrastructure ]
+
 invocation_log="$provider_fixture/invocation.log"
 provider_vm_up_preflight() { printf '%s\n' preflight >>"$invocation_log"; }
 provider_vagrant() { printf 'provider|%s\n' "$*" >>"$invocation_log"; }

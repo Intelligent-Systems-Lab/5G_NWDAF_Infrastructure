@@ -32,19 +32,7 @@ PYTHONPATH="$HOST_ROOT/scripts/host" python3 - \
 import sys
 from pathlib import Path
 
-from configlib import load_runtime_manifest, load_yaml, resolve_path
-
-
-def component_path(service):
-    unit = service["unit"]
-    kind = service["kind"]
-    if unit == "mongodb":
-        return None
-    if kind == "nwdaf":
-        return "NFs/nwdaf"
-    if kind == "core" and unit in {"nrf", "adrf"}:
-        return "NFs/" + unit
-    raise SystemExit("unsupported Guest service for component identity: " + unit)
+from configlib import guest_component_paths, load_runtime_manifest, load_yaml, resolve_path
 
 
 testbed_path, config_path, lock_path, snapshot_path = sys.argv[1:]
@@ -61,18 +49,17 @@ for machine in machines:
         path
         for service in services
         if service["machine"] == machine
-        if (path := component_path(service)) is not None
+        for path in guest_component_paths(service)
     }
     if not paths:
         raise SystemExit("component revision inventory is empty for " + machine)
-    expected = [
-        {"path": path, "revision": locked[path]}
-        for path in sorted(paths)
-    ]
+    expected = {path: locked[path] for path in paths}
     actual = load_yaml(Path(snapshot_path) / (machine + ".yaml"))
     if actual.get("machine") != machine:
         raise SystemExit("provisioning manifest machine mismatch for " + machine)
-    if actual.get("components") != expected:
+    # A machine provisioned for another deployment too has more components than selected.
+    provisioned = {item["path"]: item["revision"] for item in actual.get("components", [])}
+    if {path: provisioned.get(path) for path in expected} != expected:
         raise SystemExit("provisioned component revisions differ for " + machine)
     print("PROVISIONING machine={} components={} state=matched".format(machine, len(expected)))
 PY

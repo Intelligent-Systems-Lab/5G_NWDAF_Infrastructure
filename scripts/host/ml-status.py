@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report project-scoped protocol PyMTLF container and identity state."""
+"""Report project-scoped ML backend container and identity state."""
 
 import argparse
 import json
@@ -131,7 +131,9 @@ def memory_usage(containers):
     }
 
 
-def print_fl_summary(by_service, coordinator_name="pymtlf-root", **_unused):
+def print_fl_summary(
+    by_service, coordinator_name="pymtlf-root", deployment_kind="protocol-hierarchical", **_unused
+):
     coordinator = by_service.get(coordinator_name)
     if coordinator is None:
         print(
@@ -165,8 +167,12 @@ def print_fl_summary(by_service, coordinator_name="pymtlf-root", **_unused):
         )
     )
     print(
-        "FL RESULT outcome=not-evaluated topology=protocol-hierarchical "
-        "status=use-fl-training-status"
+        "FL RESULT outcome=not-evaluated topology={} status={}".format(
+            deployment_kind,
+            "use-fl-training-status"
+            if deployment_kind == "protocol-hierarchical"
+            else "see-run-directory",
+        )
     )
 
 
@@ -177,7 +183,7 @@ def main():
     parser.add_argument("--services", default=",".join(DEFAULT_SERVICES))
     parser.add_argument("--retained-services")
     parser.add_argument("--coordinator", default="pymtlf-root")
-    parser.add_argument("--deployment-kind")
+    parser.add_argument("--deployment-kind", default="protocol-hierarchical")
     parser.add_argument("--config-set", required=True)
     parser.add_argument("--config-hash", required=True)
     parser.add_argument("--identity-only", action="store_true")
@@ -367,7 +373,7 @@ def main():
         )
 
     print()
-    print_fl_summary(by_service, args.coordinator)
+    print_fl_summary(by_service, args.coordinator, args.deployment_kind)
     return 0
 
 

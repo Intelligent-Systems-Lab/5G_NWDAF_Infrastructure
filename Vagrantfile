@@ -20,12 +20,14 @@ component_revisions = component_lock.fetch("components").to_h do |component|
   [component.fetch("path"), component.fetch("commit")]
 end
 
-component_path_for_service = lambda do |service|
+component_paths_for_service = lambda do |service|
   case service
-  when "mongodb" then nil
-  when "nrf", "adrf"
-    "NFs/#{service}"
-  when /^nwdaf-/ then "NFs/nwdaf"
+  when "mongodb" then []
+  when "nrf", "nssf", "udr", "udm", "ausf", "pcf", "amf", "smf", "adrf"
+    ["NFs/#{service}"]
+  when /^nwdaf-/ then ["NFs/nwdaf"]
+  when /^upf-/ then ["NFs/upf", "kernel/gtp5g"]
+  when /^gnb-/, /^ue[0-9]+$/ then ["RAN/UERANSIM"]
   else abort "unsupported Guest service for component identity: #{service}"
   end
 end
@@ -68,7 +70,7 @@ Vagrant.configure("2") do |config|
     guest_services = placement.fetch(machine_name)
     abort "placement.#{machine_name} must be non-empty" unless guest_services.is_a?(Array) && !guest_services.empty?
     provision_inventory = guest_services.join(",")
-    revision_inventory = guest_services.filter_map { |service| component_path_for_service.call(service) }
+    revision_inventory = guest_services.flat_map { |service| component_paths_for_service.call(service) }
       .uniq.sort.map do |path|
         "#{path}=#{component_revisions.fetch(path) { abort "component lock omits #{path}" }}"
       end.join(",")

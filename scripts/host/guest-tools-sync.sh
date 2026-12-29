@@ -12,6 +12,7 @@ files=(
   scripts/guest/config-activate.sh
   scripts/guest/network-config.py
   scripts/guest/network-setup.sh
+  scripts/guest/subscriber-data.js
   scripts/shared/config_hash.py
   scripts/guest/systemd/5g-nwdaf@.service
   scripts/guest/systemd/5g-nwdaf-stack.target

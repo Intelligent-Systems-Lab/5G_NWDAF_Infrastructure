@@ -16,21 +16,22 @@ active_units = {item["unit"] for item in runtime["guestServices"]}
 for item in runtime["nwdafs"]:
     if item["unit"] not in active_units:
         continue
-    backend = item["backends"]["mtlf"]
-    print(
-        item["machine"], item["unit"], item["nfInstanceId"],
-        "http://{}:{}/internal/nwdaf-context".format(
-            item["internalApi"]["address"], item["internalApi"]["port"]
-        ),
-        "http://{}:{}/health/ready".format(host, services[backend]["publishedPort"]),
-        sep="|",
-    )
+    for backend in item["backends"].values():
+        print(
+            item["machine"], item["unit"], item["nfInstanceId"],
+            "http://{}:{}/internal/nwdaf-context".format(
+                item["internalApi"]["address"], item["internalApi"]["port"]
+            ),
+            "http://{}:{}/health/ready".format(host, services[backend]["publishedPort"]),
+            services[backend]["image"],
+            sep="|",
+        )
 PY
 )
 [ -n "$records" ] || { echo "NWDAF/backend reachability inventory is empty" >&2; exit 1; }
 
 check_backend() {
-  local machine=$1 unit=$2 instance_id=$3 nwdaf_context=$4 backend_health=$5
+  local machine=$1 unit=$2 instance_id=$3 nwdaf_context=$4 backend_health=$5 image=$6
   python3 - "$nwdaf_context" "$instance_id" <<'PY'
 import json, sys, urllib.request
 url, expected = sys.argv[1:]
@@ -40,7 +41,7 @@ if response.status != 200 or body.get("nfInstanceId") != expected:
     raise SystemExit("NWDAF context identity mismatch: " + url)
 PY
   vssh "$machine" "curl --fail --silent --show-error --max-time 5 '$backend_health'" >/dev/null
-  echo "BACKEND unit=$unit host_to_nwdaf=ready guest_to_pymtlf=ready"
+  echo "BACKEND unit=$unit host_to_nwdaf=ready guest_to_$image=ready"
 }
 
 wait_backend_batch() {
@@ -54,8 +55,8 @@ wait_backend_batch() {
 }
 
 backend_pids=()
-while IFS='|' read -r machine unit instance_id nwdaf_context backend_health; do
-  check_backend "$machine" "$unit" "$instance_id" "$nwdaf_context" "$backend_health" &
+while IFS='|' read -r machine unit instance_id nwdaf_context backend_health image; do
+  check_backend "$machine" "$unit" "$instance_id" "$nwdaf_context" "$backend_health" "$image" &
   backend_pids+=("$!")
   if [ "${#backend_pids[@]}" -ge 4 ]; then
     wait_backend_batch "${backend_pids[@]}"

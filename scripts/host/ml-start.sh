@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib.sh"
 
 testbed=${1:?usage: ml-start.sh testbed [config-dir]}
 explicit_config=${2:-}
-project=$(ml_project_name)
+project=$(ml_project_name "$testbed")
 config_dir=$(effective_config_dir "$testbed" "$explicit_config")
 hash=$(config_hash "$config_dir")
 config_name=$(basename "$config_dir")

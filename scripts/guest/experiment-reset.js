@@ -15,8 +15,13 @@ if (!["plan", "apply", "verify"].includes(action)) {
 if (!adrfDatabaseName || !expectedInstanceId || (!nrfInstanceIds.length && (!nrfNfType || nrfNfType === "-"))) {
   throw new Error("reset identity inputs are required");
 }
-if (JSON.stringify(nrfCollections) !== JSON.stringify(["NfProfile", "urilist"])) {
+// "*" selects every document of a core database that belongs to one deployment alone.
+const wholeCoreDatabase = JSON.stringify(nrfCollections) === JSON.stringify(["*"]);
+if (!wholeCoreDatabase && JSON.stringify(nrfCollections) !== JSON.stringify(["NfProfile", "urilist"])) {
   throw new Error("unexpected NRF reset collection scope");
+}
+if (wholeCoreDatabase && db.getName() === "free5gc") {
+  throw new Error("the shared core database cannot be reset as a whole");
 }
 if (JSON.stringify(adrfCollections) !== JSON.stringify(["data_store_records", "mlmodel_store_records"])) {
   throw new Error("unexpected ADRF reset collection scope");
@@ -37,6 +42,16 @@ function selectedUriState() {
     .flatMap(item => (((item || {})._link || {}).item || []))
     .map(item => item.href || "")
     .filter(href => Array.from(selected).some(id => href.endsWith("/" + id)));
+}
+
+function coreDocuments() {
+  const counts = {};
+  if (wholeCoreDatabase) {
+    for (const collection of nrfDatabase.getCollectionNames().sort()) {
+      counts[collection] = nrfDatabase.getCollection(collection).countDocuments({});
+    }
+  }
+  return counts;
 }
 
 function snapshot() {
@@ -60,7 +75,8 @@ function snapshot() {
         ? selectedUriState().length
         : selectedUriState()
     },
-    adrf: {database: adrfDatabaseName, collections: records}
+    adrf: {database: adrfDatabaseName, collections: records},
+    ...(wholeCoreDatabase ? {core: {database: nrfDatabase.getName(), collections: coreDocuments()}} : {})
   };
 }
 
@@ -93,6 +109,13 @@ if (action === "plan") {
     removed.nrfUriLists = nrfDatabase.getCollection("urilist")
       .deleteMany({nfType: nrfNfType}).deletedCount;
   }
+  if (wholeCoreDatabase) {
+    removed.coreCollections = {};
+    for (const collection of nrfDatabase.getCollectionNames().sort()) {
+      removed.coreCollections[collection] = nrfDatabase
+        .getCollection(collection).deleteMany({}).deletedCount;
+    }
+  }
   for (const collection of adrfCollections) {
     removed.adrfCollections[collection] = adrfDatabase
       .getCollection(collection).deleteMany({}).deletedCount;
@@ -101,7 +124,9 @@ if (action === "plan") {
 } else {
   const state = snapshot();
   print(JSON.stringify({action: action, state: state}, null, 2));
-  const remainingRecords = Object.values(state.adrf.collections)
+  const remainingRecords = [
+    ...Object.values(state.adrf.collections), ...Object.values(coreDocuments())
+  ]
     .reduce((total, count) => total + count, 0);
   if (state.nrf.adrfProfileCount || state.nrf.selectedUriListCount || remainingRecords) {
     throw new Error("guest experiment state is not empty");

@@ -55,29 +55,41 @@ service_records=$(config_guest_service_records "$config_dir")
 [ -n "$service_records" ] || { echo "selected Guest service inventory is empty" >&2; exit 1; }
 core_machine=$(config_guest_service_machine "$config_dir" mongodb)
 start_machine_units() {
-  local selected_machine=$1 machine unit kind
+  local selected_machine=$1 selected_kind=$2 machine unit kind
   while IFS='|' read -r machine unit kind; do
-    [ "$machine" = "$selected_machine" ] || continue
+    [ "$machine" = "$selected_machine" ] && [ "$kind" = "$selected_kind" ] || continue
     start_unit "$machine" "$unit" || return
   done <<<"$service_records"
 }
-start_machine_units "$core_machine"
-start_pids=()
-for machine in "${MACHINES[@]}"; do
-  [ "$machine" = "$core_machine" ] && continue
-  start_machine_units "$machine" &
-  start_pids+=("$!")
-done
-start_failed=false
-for pid in "${start_pids[@]}"; do
-  if ! wait "$pid"; then
-    start_failed=true
+start_path_units() {
+  local selected_kind=$1 machine pid failed=false
+  local -a start_pids=()
+  for machine in "${MACHINES[@]}"; do
+    [ "$machine" = "$core_machine" ] && continue
+    start_machine_units "$machine" "$selected_kind" &
+    start_pids+=("$!")
+  done
+  for pid in "${start_pids[@]}"; do
+    if ! wait "$pid"; then
+      failed=true
+    fi
+  done
+  if $failed; then
+    echo "Guest path startup failed" >&2
+    return 1
   fi
-done
-if $start_failed; then
-  echo "Guest path startup failed" >&2
-  exit 1
+}
+# The SMF associates with the UPFs when it starts, so they run first.
+start_path_units upf
+start_machine_units "$core_machine" core
+start_machine_units "$core_machine" nwdaf
+start_path_units nwdaf
+if [ "$(config_deployment_kind "$config_dir")" = integrated-hierarchical ]; then
+  "$HOST_ROOT/scripts/host/subscriber-data.sh" apply "$testbed" "$config_dir"
 fi
 "$HOST_ROOT/scripts/host/registration-check.sh" "$testbed" "$config_dir"
 trap - EXIT
 echo "Guest experiment services are active; Host ML containers have not been started."
+if grep -q '|gnb$' <<<"$service_records"; then
+  echo "The gNBs and UEs have not been started; use radio-start.sh once the backends are ready."
+fi

@@ -23,7 +23,10 @@ ids = [
     item["nfInstanceId"] for item in runtime["nwdafs"]
     if item["unit"] in active_units
 ]
-ids.append(runtime["resetScope"]["adrf"]["nfInstanceId"])
+ids += [
+    testbed["coreServices"][unit]["nfInstanceId"]
+    for unit in testbed["coreServices"] if unit in active_units - {"mongodb", "nrf"}
+]
 endpoint = testbed["coreServices"]["mongodb"]["endpoint"]
 print(
     "mongodb://{}:{}".format(endpoint["address"], endpoint["port"]),

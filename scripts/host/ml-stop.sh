@@ -2,9 +2,9 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
-project=$(ml_project_name)
 testbed=${1:?usage: ml-stop.sh testbed [config-dir]}
 explicit_config=${2:-}
+project=$(ml_project_name "$testbed")
 config_dir=$(effective_config_dir "$testbed" "$explicit_config")
 assert_ml_runtime_identity "$testbed" "$config_dir"
 container_lines=$(
