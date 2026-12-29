@@ -4,3 +4,14 @@ components:
   - {path: NFs/nwdaf, remote: "https://github.com/Intelligent-Systems-Lab/NWDAF.git", branch: refactor/backend-interaction, commit: 2b473f1d79e2080a22850f427586c9d3b7008da7}
   - {path: NFs/adrf, remote: "https://github.com/Intelligent-Systems-Lab/adrf.git", branch: feat/integrated-hierarchical-fl, commit: bb76ec4ab941d1a1de73e558755f649dd859fa4d}
   - {path: ML/PyMTLF, remote: "https://github.com/Intelligent-Systems-Lab/PyMTLF.git", branch: feat/integrated-hierarchical-fl, commit: f6f8b86c5b5e9f3ed914119702a7e4353f564f97}
+  - {path: NFs/nssf, remote: "https://github.com/free5gc/nssf.git", branch: main, commit: cb7305b08e19297447fb5765c9db6e046076b4c8}
+  - {path: NFs/udr, remote: "https://github.com/Intelligent-Systems-Lab/udr.git", branch: feat/r18-federated-learning, commit: bf447744345fe238092588f105a57d2484f5f1b7}
+  - {path: NFs/udm, remote: "https://github.com/Intelligent-Systems-Lab/udm.git", branch: feat/r18-federated-learning, commit: b8db49ee8c2fdae8f686562ae6a941a232e80ad3}
+  - {path: NFs/ausf, remote: "https://github.com/free5gc/ausf.git", branch: main, commit: b74ee7dafec5975e3440ae95125994565cfb0496}
+  - {path: NFs/pcf, remote: "https://github.com/free5gc/pcf.git", branch: main, commit: 90d88f15fe18780bb6c4b2cf3bbd59d636dd130d}
+  - {path: NFs/amf, remote: "https://github.com/free5gc/amf.git", branch: main, commit: 2962b9fdbdff1fb04de906063438e7acce761ce4}
+  - {path: NFs/smf, remote: "https://github.com/Intelligent-Systems-Lab/smf-nwdaf-ext.git", branch: feat/r18-federated-learning, commit: 128b0ec6157238efe4203e2060415728599ada04}
+  - {path: NFs/upf, remote: "https://github.com/Intelligent-Systems-Lab/go-upf.git", branch: feat/integrated-hierarchical-fl, commit: 0d5a6b74509fa7a178be27d6e634b03ac8304a69}
+  - {path: kernel/gtp5g, remote: "https://github.com/free5gc/gtp5g.git", branch: master, commit: 8d723c29fc0de3eeeff3e9a91132838579e8ee1b}
+  - {path: RAN/UERANSIM, remote: "https://github.com/aligungr/UERANSIM.git", branch: master, commit: 2a3ef81f189ca95d5c1996a28ed7af9734f5cfb4}
+  - {path: ML/PyAnLF, remote: "https://github.com/Intelligent-Systems-Lab/PyAnLF.git", branch: feat/integrated-hierarchical-fl, commit: 43d73f268871e28b434667fb835176505074a1c9}
