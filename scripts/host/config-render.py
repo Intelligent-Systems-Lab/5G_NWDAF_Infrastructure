@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a protocol-driven hierarchical deployment into native configs."""
+"""Render a selected deployment and scenario into native configs."""
 
 import argparse
 import copy
@@ -8,14 +8,15 @@ import subprocess
 import sys
 
 from configlib import (
+    DEFAULT_ML_PROJECT,
     INTERNAL_API_PORT,
+    ML_IMAGES,
     ROOT,
     dump_yaml,
     deployment_kind,
     expected_runtime_inventory,
     guest_network_configs,
     image_dataset_name,
-    image_scenario_contract,
     load_scenario_definition,
     load_yaml,
     nwdaf_definitions,
@@ -23,6 +24,7 @@ from configlib import (
     resolve_path,
     selected_seed_source,
 )
+from integrated_config import render_integrated
 
 
 TEMPLATE_ROOT = ROOT / "config" / "templates"
@@ -320,11 +322,15 @@ def render_compose(testbed, output, runtime, scenario):
         item["path"]: item["commit"]
         for item in load_yaml(ROOT / "components.lock.yaml")["components"]
     }
-    revision = component_locks["ML/PyMTLF"]
+    revisions = {
+        "pymtlf": component_locks["ML/PyMTLF"],
+        "pyanlf": component_locks.get("ML/PyAnLF"),
+    }
     definitions = {
         item["backends"]["mtlf"]: item for item in nwdaf_definitions(testbed)
     }
-    dataset_root = (
+    integrated = deployment_kind(testbed) == "integrated-hierarchical"
+    dataset_root = None if integrated else (
         ROOT / ".generated" / "image-datasets" / image_dataset_name(scenario)
     )
     services = {}
@@ -345,12 +351,12 @@ def render_compose(testbed, output, runtime, scenario):
                 "driver": "local",
                 "options": {"max-size": "10m", "max-file": "3"},
             },
-            "image": "5g-nwdaf-infrastructure/pymtlf:local",
+            "image": ML_IMAGES[definition["image"]],
             "build": {
                 "context": "${REPOSITORY_ROOT:?REPOSITORY_ROOT must be set}",
                 "dockerfile": "containers/ml/Dockerfile",
-                "target": "pymtlf",
-                "args": {"COMPONENT_REVISION": revision},
+                "target": definition["image"],
+                "args": {"COMPONENT_REVISION": revisions[definition["image"]]},
             },
             "environment": environment,
             "cpus": float(definition["cpus"]),
@@ -370,6 +376,7 @@ def render_compose(testbed, output, runtime, scenario):
                     ("containerPort", "publishedPort"),
                     ("externalContainerPort", "externalPublishedPort"),
                 )
+                if target in definition
             ],
             "volumes": [
                 {
@@ -404,7 +411,7 @@ def render_compose(testbed, output, runtime, scenario):
                 "io.5g-nwdaf.config-hash": "${CONFIG_HASH:-unresolved}",
             },
         }
-        if name == runtime["coordinatorContainer"]:
+        if name == runtime["coordinatorContainer"] and not integrated:
             service["volumes"].insert(1, {
                 "type": "bind",
                 "source": (
@@ -421,14 +428,15 @@ def render_compose(testbed, output, runtime, scenario):
                 "NVIDIA_VISIBLE_DEVICES": "nvidia.com/gpu=all",
                 "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",
             })
-        node = definitions[name]
-        if node["role"] == "root":
-            service["volumes"].append({
-                "type": "bind",
-                "source": str(dataset_root / "validation.npz"),
-                "target": "/data/validation.npz",
-                "read_only": True,
-            })
+        role = definitions[name]["role"] if name in definitions else "analytics"
+        if role == "root":
+            if not integrated:
+                service["volumes"].append({
+                    "type": "bind",
+                    "source": str(dataset_root / "validation.npz"),
+                    "target": "/data/validation.npz",
+                    "read_only": True,
+                })
             selected_seed = selected_seed_source(scenario)
             if selected_seed:
                 service["volumes"].append({
@@ -437,11 +445,11 @@ def render_compose(testbed, output, runtime, scenario):
                     "target": selected_seed[1],
                     "read_only": True,
                 })
-        elif node["role"] == "leaf":
+        elif role == "leaf" and not integrated:
             service["volumes"].append({
                 "type": "bind",
                 "source": str(
-                    dataset_root / "leaves" / (node["unit"] + ".npz")
+                    dataset_root / "leaves" / (definitions[name]["unit"] + ".npz")
                 ),
                 "target": "/data/train.npz",
                 "read_only": True,
@@ -467,11 +475,30 @@ def render_compose(testbed, output, runtime, scenario):
             })
         services[name] = service
     dump_yaml(output / "compose.yaml", {
-        "name": "5g-nwdaf-infrastructure",
+        "name": testbed["mlRuntime"].get("project", DEFAULT_ML_PROJECT),
         "services": services,
         "networks": {"ml": {"driver": "bridge"}},
         "volumes": {item["name"]: None for item in runtime["mlVolumes"]},
     })
+
+
+def image_datasets(testbed, scenario):
+    """Host paths of the image data that the scenario's containers mount."""
+    dataset_root = (
+        ROOT / ".generated" / "image-datasets" / image_dataset_name(scenario)
+    )
+    return {
+        "root": str(dataset_root),
+        "validation": str(dataset_root / "validation.npz"),
+        "heldOut": str(dataset_root / "held-out.npz"),
+        "leaves": {
+            item["unit"]: str(
+                dataset_root / "leaves" / (item["unit"] + ".npz")
+            )
+            for item in nwdaf_definitions(testbed)
+            if item["role"] == "leaf"
+        },
+    }
 
 
 def prepare_seed(scenario, seed):
@@ -530,7 +557,9 @@ def main():
     testbed_path = resolve_path(args.testbed)
     topology_definition = load_yaml(testbed_path)
     testbed = copy.deepcopy(topology_definition)
-    deployment_kind(testbed)
+    integrated = deployment_kind(testbed) == "integrated-hierarchical"
+    if integrated and args.ml_device == "gpu":
+        raise SystemExit("integrated-hierarchical runs its backends on CPU")
     if args.ml_device:
         training_device = "cpu" if args.ml_device == "cpu" else "cuda:0"
         for service in testbed["mlRuntime"]["services"].values():
@@ -538,7 +567,9 @@ def main():
                 service["device"] = training_device
 
     scenario_path, scenario = load_scenario_definition(args.scenario)
-    image_scenario_contract(scenario)
+    expected_profile = "traffic-forecast" if integrated else "image-classification"
+    if scenario["workload"]["profile"] != expected_profile:
+        raise SystemExit("{} requires a {} scenario".format(testbed["name"], expected_profile))
     prepare_seed(scenario, args.seed)
 
     output = resolve_path(args.output_root) / args.name
@@ -548,7 +579,12 @@ def main():
                 "output exists; pass --force to replace it: {}".format(output)
             )
         shutil.rmtree(str(output))
-    render_protocol(testbed, output, scenario)
+    if integrated:
+        render_integrated(testbed, output, scenario)
+        sections = ("workload", "traffic", "training", "orchestration", "acceptance")
+    else:
+        render_protocol(testbed, output, scenario)
+        sections = ("workload", "partition", "training", "topology")
 
     try:
         scenario_definition = scenario_path.relative_to(ROOT).as_posix()
@@ -562,12 +598,10 @@ def main():
             "kind": scenario["kind"],
             "definition": scenario_definition,
             "schemaVersion": scenario["schemaVersion"],
-            "workload": copy.deepcopy(scenario["workload"]),
-            "partition": copy.deepcopy(scenario["partition"]),
-            "training": copy.deepcopy(scenario["training"]),
-            "topology": copy.deepcopy(scenario["topology"]),
         },
     }
+    for section in sections:
+        manifest["scenario"][section] = copy.deepcopy(scenario[section])
     if "experiment" in scenario:
         manifest["scenario"]["experiment"] = copy.deepcopy(
             scenario["experiment"]
@@ -616,21 +650,13 @@ def main():
         "modelInteroperability": seed_descriptor.get("model_interoperability"),
         "artifactKey": seed_descriptor.get("artifact_key"),
     }
-    dataset_root = (
-        ROOT / ".generated" / "image-datasets" / image_dataset_name(scenario)
-    )
-    manifest["datasets"] = {
-        "root": str(dataset_root),
-        "validation": str(dataset_root / "validation.npz"),
-        "heldOut": str(dataset_root / "held-out.npz"),
-        "leaves": {
-            item["unit"]: str(
-                dataset_root / "leaves" / (item["unit"] + ".npz")
-            )
-            for item in nwdaf_definitions(testbed)
-            if item["role"] == "leaf"
-        },
-    }
+    if integrated:
+        manifest["subscriberData"] = {
+            "subscribers": "subscriber/ue-subscribers.json",
+            "groups": "subscriber/group-memberships.json",
+        }
+    else:
+        manifest["datasets"] = image_datasets(testbed, scenario)
     render_compose(testbed, output, manifest["runtime"], scenario)
     manifest["generated"] = {
         "files": sorted(

@@ -43,6 +43,27 @@ RUN python -m pip install --no-cache-dir "uv==${UV_VERSION}" \
         /var/lib/5g-nwdaf-infrastructure/pymtlf-leaf-c1 \
         /var/lib/5g-nwdaf-infrastructure/pymtlf-leaf-c2
 
+FROM torch-runtime AS pyanlf
+
+ARG COMPONENT_REVISION=unknown
+ENV PYTHONPATH=/opt/app/src
+WORKDIR /opt/app
+COPY ML/PyAnLF/pyproject.toml ML/PyAnLF/uv.lock ./
+RUN uv export --quiet --frozen --no-dev --no-emit-project --format requirements-txt \
+        --output-file /tmp/pyanlf-requirements.txt \
+    && uv pip install --python /opt/venv/bin/python --no-cache \
+        --requirement /tmp/pyanlf-requirements.txt \
+    && rm /tmp/pyanlf-requirements.txt
+COPY ML/PyAnLF/run.py ./run.py
+COPY ML/PyAnLF/src ./src
+
+LABEL org.opencontainers.image.title="5G NWDAF PyAnLF backend" \
+      org.opencontainers.image.source="https://github.com/Intelligent-Systems-Lab/PyAnLF" \
+      org.opencontainers.image.revision="${COMPONENT_REVISION}"
+
+USER 10001:10001
+CMD ["python", "run.py", "--config", "/etc/5g-nwdaf/config.yaml"]
+
 FROM torch-runtime AS pymtlf
 
 ARG COMPONENT_REVISION=unknown
@@ -60,6 +81,7 @@ COPY ML/PyMTLF/tools/import_seed_model.py ./tools/import_seed_model.py
 COPY ML/PyMTLF/tools/evaluate_image_model.py ./tools/evaluate_image_model.py
 COPY ML/PyMTLF/seed_models ./seed_models
 COPY --chmod=0755 containers/ml/pymtlf-entrypoint.sh ./pymtlf-entrypoint.sh
+RUN install -d -o 10001 -g 10001 /var/lib/5g-nwdaf-infrastructure/pymtlf-branch-a
 
 LABEL org.opencontainers.image.title="5G NWDAF PyMTLF backend" \
       org.opencontainers.image.source="https://github.com/Intelligent-Systems-Lab/PyMTLF" \

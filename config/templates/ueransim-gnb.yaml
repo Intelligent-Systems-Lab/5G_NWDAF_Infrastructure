@@ -1,0 +1,21 @@
+mcc: "466"
+mnc: "92"
+
+nci: "0x000000010"
+idLength: 32
+tac: 1
+
+linkIp: 127.0.0.21
+ngapIp: 127.0.0.21
+gtpIp: 127.0.0.21
+
+amfConfigs:
+  - address: 127.0.0.18
+    port: 38412
+
+slices:
+  - sst: 0x01
+    sd: 0x010203
+
+ignoreStreamIds: true
+cellAccessType: nr

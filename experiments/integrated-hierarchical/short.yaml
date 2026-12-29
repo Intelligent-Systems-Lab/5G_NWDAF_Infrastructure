@@ -1,0 +1,26 @@
+schemaVersion: 2
+name: integrated-hierarchical-short
+kind: short-run
+workload:
+  profile: traffic-forecast
+  event: UE_COMMUNICATION
+  modelInteroperability: "001122"
+  modelFamilyId: ue-communication-default
+  seedModelId: 1
+  seedArtifactKey: 5a7a8be94ab14a9de880452f1ab2b66767d97996815f6e6b3439ae6195d1bee7
+# Seconds of live replay at which each region's traffic changes and the run ends.
+traffic:
+  seed: 2
+  historySeconds: 1800
+  changeASeconds: 180
+  changeBSeconds: 1020
+  endSeconds: 1260
+training:
+  acceptedRounds: 40
+  localEpochs: 5
+orchestration:
+  triggerDelaySeconds: 300
+  enforcePerformanceGate: true
+  maxScopeWapeRegression: 0.02
+acceptance:
+  requireLowerWapeAfterSwap: true

@@ -7,6 +7,7 @@ import math
 import re
 import sys
 import uuid
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -23,14 +24,39 @@ ROOT = Path(__file__).resolve().parents[2]
 SCENARIO_SCHEMA = 2
 # Port of the single backend-facing internal API that each Go NWDAF serves.
 INTERNAL_API_PORT = 8290
+# NWDAFs of each role in every deployment kind.
+DEPLOYMENT_ROLES = {
+    "protocol-hierarchical": {"root": 1, "branch": 4, "leaf": 6},
+    "integrated-hierarchical": {"root": 1, "branch": 2, "leaf": 4},
+}
+DEFAULT_ML_PROJECT = "5g-nwdaf-infrastructure"
+ML_IMAGES = {
+    "pymtlf": "5g-nwdaf-infrastructure/pymtlf:local",
+    "pyanlf": "5g-nwdaf-infrastructure/pyanlf:local",
+}
+# Start order of the Guest services: the SMF associates with UPFs that already run.
+CORE_START_RANKS = {
+    "mongodb": 0, "nrf": 10, "nssf": 11, "udr": 12, "udm": 13, "ausf": 14,
+    "pcf": 15, "amf": 16, "smf": 30, "adrf": 40,
+}
+KIND_START_RANKS = {"upf": 20, "nwdaf": 50, "gnb": 60, "ue": 70}
+# Source repositories of the Guest services other than those of the core machine.
+KIND_COMPONENTS = {
+    "nwdaf": ("NFs/nwdaf",),
+    "upf": ("NFs/upf", "kernel/gtp5g"),
+    "gnb": ("RAN/UERANSIM",),
+    "ue": ("RAN/UERANSIM",),
+}
 
 
 def deployment_kind(testbed):
     """Return the selected complete TESTBED deployment contract."""
     kind = testbed.get("analytics", {}).get("topology")
-    if kind != "protocol-hierarchical":
-        raise ValueError("analytics.topology must be protocol-hierarchical")
-    return "protocol-hierarchical"
+    if kind not in DEPLOYMENT_ROLES:
+        raise ValueError(
+            "analytics.topology must be one of {}".format(", ".join(DEPLOYMENT_ROLES))
+        )
+    return kind
 
 
 def selected_machine_names(testbed):
@@ -50,9 +76,12 @@ def selected_machine_names(testbed):
 def scenario_profile(scenario):
     """Return the explicit workload discriminator for a schema-v2 scenario."""
     workload = scenario.get("workload")
-    if not isinstance(workload, dict) or workload.get("profile") != "image-classification":
-        raise ValueError("scenario workload.profile must be image-classification")
-    return "image-classification"
+    profile = workload.get("profile") if isinstance(workload, dict) else None
+    if profile not in ("image-classification", "traffic-forecast"):
+        raise ValueError(
+            "scenario workload.profile must be image-classification or traffic-forecast"
+        )
+    return profile
 
 
 def image_dataset_name(scenario):
@@ -66,7 +95,12 @@ def image_dataset_name(scenario):
 
 
 def selected_seed_source(scenario):
-    """Return the Host and container source for a selected generated seed."""
+    """Return the Host and container source of a seed that is not in the PyMTLF image."""
+    if scenario_profile(scenario) == "traffic-forecast":
+        return (
+            ROOT / "experiments" / "integrated-hierarchical" / "seed-model",
+            "/opt/app/seed_models/selected",
+        )
     if scenario.get("experiment", {}).get("series") != "e0-e2b":
         return None
     dataset = scenario["workload"]["dataset"]
@@ -403,6 +437,62 @@ def protocol_topology(testbed, local_epochs, proximal_mu=None, on_branch_failure
     }
 
 
+def traffic_scenario_contract(scenario):
+    """Validate the bounded traffic-forecast run contract."""
+    if scenario_profile(scenario) != "traffic-forecast":
+        raise ValueError("scenario is not a traffic-forecast workload")
+    for section, fields in TRAFFIC_SCENARIO_FIELDS.items():
+        values = scenario.get(section)
+        if not isinstance(values, dict):
+            raise ValueError("scenario {} must be an object".format(section))
+        for name, expected in fields.items():
+            value = values.get(name)
+            if type(value) not in expected:
+                raise ValueError("{}.{} is missing or has a wrong type".format(section, name))
+            if type(value) in (int, float) and value < 0:
+                raise ValueError("{}.{} must be non-negative".format(section, name))
+    if re.fullmatch(r"[0-9a-f]{64}", scenario["workload"]["seedArtifactKey"]) is None:
+        raise ValueError("workload.seedArtifactKey must use the component-native artifact identity")
+    traffic = scenario["traffic"]
+    if not 0 < traffic["changeASeconds"] < traffic["changeBSeconds"] < traffic["endSeconds"]:
+        raise ValueError("traffic changes must be ordered and precede endSeconds")
+    if min(scenario["training"].values()) <= 0:
+        raise ValueError("training values must be positive")
+    targets = scenario["acceptance"].get("wapeTargets")
+    if targets is not None and set(targets) != {
+        "beforeChangeBelow", "afterChangeAbove", "retrainedAreaBelow", "unseenAreaBelow"
+    }:
+        raise ValueError("acceptance.wapeTargets must set all four targets")
+    return scenario
+
+
+def subscriber_supis(testbed):
+    """The SUPIs of the selected UEs, in the order of the areas' UEs."""
+    subscribers = testbed["mobileNetwork"]["subscribers"]
+    prefix, digits = subscribers["firstSupi"].split("-")
+    ues = [ue for area in testbed["areas"].values() for ue in area["ues"]]
+    if len(ues) != len(set(ues)) or len(ues) != subscribers["count"]:
+        raise ValueError("areas must use every subscriber exactly once")
+    return [
+        "{}-{:0{}d}".format(prefix, int(digits) + index, len(digits))
+        for index in range(len(ues))
+    ]
+
+
+def expected_ue_addresses(testbed):
+    """The addresses each area's UEs get when the areas attach one after another."""
+    next_host = {}
+    result = {}
+    for name, area in testbed["areas"].items():
+        network = ipaddress.ip_network(testbed["userPlane"][area["upf"]]["uePool"])
+        first = next_host.get(area["upf"], 1)
+        next_host[area["upf"]] = first + len(area["ues"])
+        result[name] = [
+            str(network.network_address + first + offset) for offset in range(len(area["ues"]))
+        ]
+    return result
+
+
 def nwdaf_definitions(testbed):
     """Resolve the ordered logical NWDAF inventory from the selected TESTBED."""
     analytics = testbed.get("analytics", {})
@@ -425,16 +515,34 @@ def _service_kind(testbed, unit):
         return "core"
     if unit.startswith("nwdaf-"):
         return "nwdaf"
+    if unit in testbed.get("userPlane", {}):
+        return "upf"
+    for area in testbed.get("areas", {}).values():
+        if unit == area["gnb"]:
+            return "gnb"
+        if unit in area["ues"]:
+            return "ue"
     raise ValueError("placement contains unsupported Guest unit: {}".format(unit))
+
+
+def guest_component_paths(service):
+    """Return the source repositories that one Guest service is built from."""
+    unit, kind = service["unit"], service["kind"]
+    if unit == "mongodb":
+        return ()
+    if kind in KIND_COMPONENTS:
+        return KIND_COMPONENTS[kind]
+    if kind == "core" and unit in CORE_START_RANKS:
+        return ("NFs/" + unit,)
+    raise ValueError("unsupported Guest service for component identity: " + unit)
 
 
 def _guest_service_start_rank(service):
     """Preserve the production dependency order for manifest-driven lifecycle."""
     unit = service["unit"]
-    core_order = {"mongodb": 0, "nrf": 10, "adrf": 40}
-    if unit in core_order:
-        return core_order[unit]
-    return {"nwdaf": 50}[service["kind"]]
+    if unit in CORE_START_RANKS:
+        return CORE_START_RANKS[unit]
+    return KIND_START_RANKS[service["kind"]]
 
 
 def expected_runtime_inventory(testbed, scenario=None):
@@ -485,8 +593,13 @@ def expected_runtime_inventory(testbed, scenario=None):
             raise ValueError("NWDAF SBI endpoints must be unique")
         endpoint_identities.add(endpoint)
         backends = item.get("backends")
-        if not isinstance(backends, dict) or "mtlf" not in backends:
-            raise ValueError("{} must declare its MTLF backend".format(item["unit"]))
+        expected_backends = {"mtlf"}
+        if kind == "integrated-hierarchical" and role == "leaf":
+            expected_backends.add("anlf")
+        if not isinstance(backends, dict) or set(backends) != expected_backends:
+            raise ValueError("{} must declare its {} backend".format(
+                item["unit"], " and ".join(sorted(expected_backends))
+            ))
         backend_names.extend(backends.values())
         if role == "root":
             if coordinator is not None:
@@ -503,11 +616,7 @@ def expected_runtime_inventory(testbed, scenario=None):
         })
     if coordinator is None:
         raise ValueError("selected TESTBED must declare one coordinator NWDAF")
-    expected_roles = [
-        "root", "branch", "branch", "branch", "branch",
-        "leaf", "leaf", "leaf", "leaf", "leaf", "leaf",
-    ]
-    if sorted(item["role"] for item in nwdafs) != sorted(expected_roles):
+    if Counter(item["role"] for item in nwdafs) != Counter(DEPLOYMENT_ROLES[kind]):
         raise ValueError("selected TESTBED NWDAF roles do not match its topology")
 
     containers = placement.get("host-containers")
@@ -527,7 +636,14 @@ def expected_runtime_inventory(testbed, scenario=None):
         service = services[name]
         if service.get("device") not in ("cpu", "cuda:0"):
             raise ValueError("mlRuntime.services.{}.device must be cpu or cuda:0".format(name))
+        image = service.get("image")
+        if image not in (
+            ("pymtlf", "pyanlf") if kind == "integrated-hierarchical" else ("pymtlf",)
+        ) or not name.startswith(image + "-"):
+            raise ValueError("mlRuntime.services.{}.image is not supported".format(name))
         for field in ("publishedPort", "externalPublishedPort"):
+            if image == "pyanlf" and field == "externalPublishedPort":
+                continue
             port = service.get(field)
             if not isinstance(port, int) or port in published:
                 raise ValueError("ML published ports must be unique integers")
@@ -535,13 +651,7 @@ def expected_runtime_inventory(testbed, scenario=None):
         volume = service.get("volume")
         if not isinstance(volume, dict) or set(volume) != {"name", "target"}:
             raise ValueError("mlRuntime.services.{}.volume requires name and target".format(name))
-        image = service.get("image")
-        if image != "pymtlf":
-            raise ValueError("mlRuntime.services.{}.image must be pymtlf".format(name))
-        volumes.append({
-            "name": volume["name"],
-            "image": "5g-nwdaf-infrastructure/{}:local".format(image),
-        })
+        volumes.append({"name": volume["name"], "image": ML_IMAGES[image]})
         cpus = service.get("cpus")
         memory = service.get("memoryMiB")
         if not isinstance(cpus, (int, float)) or isinstance(cpus, bool) or cpus <= 0:
@@ -570,6 +680,8 @@ def expected_runtime_inventory(testbed, scenario=None):
     actual_accelerated = {
         name for name in containers if services[name]["device"] == "cuda:0"
     }
+    if kind == "integrated-hierarchical" and actual_accelerated:
+        raise ValueError("integrated-hierarchical runs its backends on CPU")
     if actual_accelerated not in (set(), accelerated):
         raise ValueError(
             "protocol runtime must assign CUDA to Root and all Leaves, or use CPU for all"
@@ -620,7 +732,17 @@ def expected_runtime_inventory(testbed, scenario=None):
     runtime["resetScope"]["nrf"]["nfInstanceIds"] = [
         item["nfInstanceId"] for item in nwdafs
     ] + [testbed["coreServices"]["adrf"]["nfInstanceId"]]
-    if scenario is not None:
+    if kind == "integrated-hierarchical":
+        runtime["resetScope"]["nrf"]["nfInstanceIds"] += [
+            service["nfInstanceId"]
+            for name, service in testbed["coreServices"].items()
+            if name not in ("mongodb", "adrf")
+        ]
+        # The 5G core keeps its state in a database that no other deployment uses.
+        runtime["resetScope"]["nrf"]["collections"] = ["*"]
+        if scenario is not None:
+            traffic_scenario_contract(scenario)
+    elif scenario is not None:
         image_scenario_contract(scenario)
         definitions = {item["unit"]: item for item in nwdaf_definitions(testbed)}
         fault_group = (
@@ -673,24 +795,34 @@ def selected_component_paths(testbed, runtime):
     """Return only source repositories reachable from the selected runtime."""
     paths = set()
     for service in runtime["guestServices"]:
-        unit = service["unit"]
-        kind = service["kind"]
-        if unit == "mongodb":
-            continue
-        if kind == "nwdaf":
-            paths.add("NFs/nwdaf")
-        elif kind == "core" and unit in {"nrf", "adrf"}:
-            paths.add("NFs/" + unit)
-        else:
-            raise ValueError("unsupported selected Guest component: " + unit)
+        paths.update(guest_component_paths(service))
     images = testbed["mlRuntime"]["services"]
     for service in runtime["hostContainers"]:
         image = images[service]["image"]
-        if image == "pymtlf":
-            paths.add("ML/PyMTLF")
-        else:
-            raise ValueError("unsupported selected Host component: " + image)
+        paths.add({"pymtlf": "ML/PyMTLF", "pyanlf": "ML/PyAnLF"}[image])
     return sorted(paths)
+
+
+TRAFFIC_SCENARIO_FIELDS = {
+    "workload": {
+        "event": (str,), "modelInteroperability": (str,), "modelFamilyId": (str,),
+        "seedModelId": (int,), "seedArtifactKey": (str,),
+    },
+    "traffic": {
+        "seed": (int,), "historySeconds": (int,), "changeASeconds": (int,),
+        "changeBSeconds": (int,), "endSeconds": (int,),
+    },
+    "training": {"acceptedRounds": (int,), "localEpochs": (int,)},
+    "orchestration": {
+        "triggerDelaySeconds": (int,), "enforcePerformanceGate": (bool,),
+        "maxScopeWapeRegression": (float,),
+    },
+    "acceptance": {"requireLowerWapeAfterSwap": (bool,)},
+}
+SCENARIO_CONTRACTS = {
+    "image-classification": image_scenario_contract,
+    "traffic-forecast": traffic_scenario_contract,
+}
 
 
 def load_yaml(path):
@@ -740,18 +872,19 @@ def resolve_config_scenario(config_dir):
     definition = metadata.get("definition")
     if not isinstance(definition, str) or not definition:
         raise ValueError("config manifest scenario.definition is required")
-    if metadata.get("schemaVersion") == SCENARIO_SCHEMA and metadata.get("workload", {}).get("profile") == "image-classification":
+    profile = metadata.get("workload", {}).get("profile")
+    if metadata.get("schemaVersion") == SCENARIO_SCHEMA and profile in SCENARIO_CONTRACTS:
         path = resolve_path(definition).resolve()
         if path != ROOT and ROOT not in path.parents:
             raise ValueError("scenario definition provenance must remain inside the repository")
         selected = copy.deepcopy(metadata)
         selected.pop("definition", None)
-        image_scenario_contract(selected)
+        SCENARIO_CONTRACTS[profile](selected)
         return path, selected
     path, scenario = load_scenario_definition(definition)
     if metadata.get("name") != scenario.get("name"):
         raise ValueError("config manifest scenario name does not match its definition")
-    image_scenario_contract(scenario)
+    SCENARIO_CONTRACTS[scenario_profile(scenario)](scenario)
     return path, scenario
 
 
@@ -802,7 +935,7 @@ def load_runtime_manifest(config_dir):
             raise ValueError("runtime Guest service has an unknown machine")
         if not isinstance(unit, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", unit):
             raise ValueError("runtime Guest service has an invalid unit")
-        if kind not in ("core", "nwdaf"):
+        if kind != "core" and kind not in KIND_START_RANKS:
             raise ValueError("runtime Guest service has an invalid kind")
         identity = (machine, unit)
         if identity in seen_units:
@@ -812,7 +945,7 @@ def load_runtime_manifest(config_dir):
         raise ValueError("runtime.hostContainers must be a non-empty unique list")
     if any(
         not isinstance(item, str)
-        or not re.fullmatch(r"pymtlf-[a-z0-9][a-z0-9-]*", item)
+        or not re.fullmatch(r"(pymtlf|pyanlf)-[a-z0-9][a-z0-9-]*", item)
         for item in containers
     ):
         raise ValueError("runtime.hostContainers contains an invalid service")
@@ -822,7 +955,7 @@ def load_runtime_manifest(config_dir):
     for item in volumes:
         if not isinstance(item, dict) or set(item) != {"name", "image"}:
             raise ValueError("runtime.mlVolumes entries require name and image")
-        if item["image"] != "5g-nwdaf-infrastructure/pymtlf:local":
+        if item["image"] not in ML_IMAGES.values():
             raise ValueError("runtime ML volume image is not owned by this project")
         if (
             not isinstance(item["name"], str)
@@ -834,8 +967,8 @@ def load_runtime_manifest(config_dir):
     coordinator = runtime.get("coordinatorContainer")
     if not isinstance(coordinator, str) or coordinator not in containers:
         raise ValueError("runtime.coordinatorContainer must select a Host container")
-    if runtime.get("deploymentKind") != "protocol-hierarchical":
-        raise ValueError("runtime.deploymentKind must be protocol-hierarchical")
+    if runtime.get("deploymentKind") not in DEPLOYMENT_ROLES:
+        raise ValueError("runtime.deploymentKind is not supported")
     if not isinstance(runtime.get("nwdafs"), list) or not runtime["nwdafs"]:
         raise ValueError("runtime.nwdafs must be a non-empty list")
     capacity = runtime.get("capacity")
@@ -917,6 +1050,14 @@ def guest_network_configs(testbed, analytics=None):
             endpoint = service.get(endpoint_name)
             if isinstance(endpoint, dict) and {"network", "address"} <= set(endpoint):
                 add(owner_machines[0], owner, endpoint_name, endpoint)
+
+    unit_machines = {
+        unit: machine for machine in machines for unit in placement.get(machine, [])
+    }
+    for owner, service in testbed.get("userPlane", {}).items():
+        add(unit_machines[owner], owner, "endpoint", service["endpoint"])
+    for area in testbed.get("areas", {}).values():
+        add(unit_machines[area["gnb"]], area["gnb"], "endpoint", area["endpoint"])
 
     analytics = testbed["analytics"] if analytics is None else analytics
     for owner, service in analytics.items():

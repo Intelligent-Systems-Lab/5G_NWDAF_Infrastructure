@@ -1,0 +1,26 @@
+schemaVersion: 2
+name: integrated-hierarchical-smoke
+kind: bounded-smoke
+workload:
+  profile: traffic-forecast
+  event: UE_COMMUNICATION
+  modelInteroperability: "001122"
+  modelFamilyId: ue-communication-default
+  seedModelId: 1
+  seedArtifactKey: 5a7a8be94ab14a9de880452f1ab2b66767d97996815f6e6b3439ae6195d1bee7
+# Seconds of live replay at which each region's traffic changes and the run ends.
+traffic:
+  seed: 2
+  historySeconds: 1800
+  changeASeconds: 90
+  changeBSeconds: 300
+  endSeconds: 390
+training:
+  acceptedRounds: 3
+  localEpochs: 2
+orchestration:
+  triggerDelaySeconds: 30
+  enforcePerformanceGate: false
+  maxScopeWapeRegression: 0.02
+acceptance:
+  requireLowerWapeAfterSwap: false

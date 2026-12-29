@@ -1,0 +1,35 @@
+{
+  "workload_profile": "ue_communication_forecasting",
+  "TID": "integrated-call-traffic",
+  "MODEL_PATH": "model.npy",
+  "SCALER_PATH": "scaler.pkl",
+  "MODEL_SCRIPT": "model.py",
+  "model": {
+    "input_size": 2,
+    "output_size": 2,
+    "num_channels": [
+      24,
+      24,
+      24
+    ],
+    "kernel_size": 2,
+    "dropout": 0.0
+  },
+  "inference": {
+    "seq_length": 12,
+    "out_seq_len": 1,
+    "feature_order": [
+      "ul_vol",
+      "dl_vol"
+    ],
+    "output_fields": [
+      "ul_vol",
+      "dl_vol"
+    ],
+    "preprocessing": "log1p_standard_scaler"
+  },
+  "training": {
+    "trainer": "local_centralized",
+    "local_epochs": 20
+  }
+}

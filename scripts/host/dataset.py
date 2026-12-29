@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Stable CLI facade for protocol image-classification datasets."""
+"""Prepare the image datasets of deployments that train on images."""
 
 import argparse
 import subprocess
 import sys
 
-from configlib import ROOT
+from configlib import ROOT, deployment_kind, load_yaml, resolve_path
 
 
 def main():
@@ -14,6 +14,10 @@ def main():
     parser.add_argument("--config-dir")
     parser.add_argument("action", choices=("generate", "check", "show"))
     args = parser.parse_args()
+
+    if deployment_kind(load_yaml(resolve_path(args.testbed))) == "integrated-hierarchical":
+        print("The replayed traffic is part of the config set; config-create generates it.")
+        return 0
 
     interpreter = ROOT / "ML" / "PyMTLF" / ".venv" / "bin" / "python"
     if not interpreter.is_file():

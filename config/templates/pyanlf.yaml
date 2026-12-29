@@ -1,0 +1,72 @@
+server:
+  binding_host: 0.0.0.0
+  port: 9093
+containing_nwdaf:
+  internal_api_root: http://192.168.57.43:8290
+  request_timeout_seconds: 40
+log:
+  level: INFO
+model:
+  default_model_reference: ""
+  default_model_unique_id: 1
+  artifact_download:
+    allowed_origins: [http://192.168.57.19:9888]
+    timeout_seconds: 300
+model_provision:
+  model_interoperability: "001122"
+  request_timeout_seconds: 40
+  retry_interval_seconds: 1
+  retry_max_interval_seconds: 30
+model_provider:
+  mode: nrf
+  discovery_timeout_seconds: 40
+  retry_initial_interval_seconds: 1
+  retry_max_interval_seconds: 30
+  analytics_id: UE_COMMUNICATION
+  model_interoperability_vendor_ids: ["001122"]
+model_monitor_registration:
+  request_timeout_seconds: 40
+  retry_interval_seconds: 1
+  retry_max_interval_seconds: 30
+analytics:
+  ue_communication:
+    sampling_interval_seconds: 5
+    input_window: 12
+    output_window: 1
+    # An analytics report leaves this long after the newest data it covers; the UEs of one
+    # period report within a few milliseconds of each other.
+    report_after_data_seconds: 1
+    ring_buffer_size: 128
+collection:
+  resolution_mode: standard
+  mode: nrf
+  discovery_timeout_seconds: 40
+  request_timeout_seconds: 40
+  reconcile_retry_interval_seconds: 1
+  reconcile_retry_max_interval_seconds: 30
+  group_memberships: {}
+adrf:
+  mode: nrf
+  discovery_timeout_seconds: 40
+  request_timeout_seconds: 120
+  retry_initial_backoff_seconds: 1
+  retry_max_backoff_seconds: 30
+model_cutover:
+  rollback_grace_period_seconds: 1
+ingestion:
+  buffer_capacity: 8192
+  max_request_bytes: 4194304
+  mongodb_outbound_capacity: 8192
+  adrf_outbound_capacity: 8192
+  retry_max_interval_seconds: 30
+mongodb:
+  enabled: false
+accuracy_monitor:
+  enabled: true
+  ground_truth_check_interval_seconds: 1
+  report_period_seconds: 15
+  min_matched_predictions: 1
+  report_delivery:
+    request_timeout_seconds: 5
+    max_attempts: 2
+    retry_interval_seconds: 0.1

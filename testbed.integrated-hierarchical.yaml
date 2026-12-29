@@ -1,0 +1,288 @@
+schemaVersion: 1
+name: integrated-hierarchical
+
+config:
+  directory: config/local/integrated-hierarchical
+
+guest:
+  box: ubuntu/jammy64
+  boxVersion: 20241002.0.0
+  os: ubuntu
+  release: "22.04"
+
+hostSafety:
+  reserveMemoryMiB: 6144
+  containerBuildOverheadMemoryMiB: 2048
+  minimumGpuMemoryMiB: 0
+  swapPolicy: warn
+  minimumFreeSwapMiB: 1024
+  minimumFreeStorageGiB: 30
+
+machines:
+  core:
+    resources: {memoryMiB: 3072, cpus: 2, diskGiB: 24}
+    interfaces: {management: 192.168.56.10, sbi: 192.168.57.2}
+  path-a:
+    resources: {memoryMiB: 2048, cpus: 2, diskGiB: 20}
+    interfaces: {management: 192.168.56.11, sbi: 192.168.57.3}
+  path-b:
+    resources: {memoryMiB: 2048, cpus: 2, diskGiB: 20}
+    interfaces: {management: 192.168.56.12, sbi: 192.168.57.4}
+
+# VMs of testbed.protocol-hierarchical.yaml that exist beside the ones above; not used here.
+unusedMachines: [path-c]
+
+networks:
+  management: {cidr: 192.168.56.0/24, mode: private}
+  sbi: {cidr: 192.168.57.0/24, mode: private}
+
+mobileNetwork:
+  plmn: {mcc: "466", mnc: "92"}
+  snssai: {sst: 1, sd: "010203"}
+  dnn: internet
+  internalGroupId: 00000001-466-92-01
+  subscribers: {firstSupi: imsi-466920000000001, count: 12}
+
+placement:
+  core: [mongodb, nrf, nssf, udr, udm, ausf, pcf, amf, smf, adrf, nwdaf-root]
+  path-a: [upf-a, nwdaf-branch-a, nwdaf-leaf-a1, nwdaf-leaf-a2, gnb-a1, gnb-a2, ue1, ue2, ue3, ue4, ue5, ue6]
+  path-b: [upf-b, nwdaf-branch-b, nwdaf-leaf-b1, nwdaf-leaf-b2, gnb-b1, gnb-b2, ue7, ue8, ue9, ue10, ue11, ue12]
+  host-containers:
+    - pymtlf-root
+    - pymtlf-branch-a
+    - pymtlf-branch-b
+    - pymtlf-leaf-a1
+    - pymtlf-leaf-a2
+    - pymtlf-leaf-b1
+    - pymtlf-leaf-b2
+    - pyanlf-leaf-a1
+    - pyanlf-leaf-a2
+    - pyanlf-leaf-b1
+    - pyanlf-leaf-b2
+
+# The databases and the model directory are not those of testbed.protocol-hierarchical.yaml,
+# so neither deployment finds the other's NF profiles or records.
+coreServices:
+  mongodb:
+    endpoint: {network: sbi, address: 192.168.57.18, port: 27017}
+    database: free5gc_integrated
+  nrf:
+    nfInstanceId: 10000000-0000-4000-8000-000000000010
+    sbi: {network: sbi, address: 192.168.57.10, port: 8000}
+  nssf:
+    nfInstanceId: 10000000-0000-4000-8000-000000000011
+    sbi: {network: sbi, address: 192.168.57.11, port: 8000}
+  udr:
+    nfInstanceId: 10000000-0000-4000-8000-000000000012
+    sbi: {network: sbi, address: 192.168.57.12, port: 8000}
+  udm:
+    nfInstanceId: 10000000-0000-4000-8000-000000000013
+    sbi: {network: sbi, address: 192.168.57.13, port: 8000}
+  ausf:
+    nfInstanceId: 10000000-0000-4000-8000-000000000014
+    sbi: {network: sbi, address: 192.168.57.14, port: 8000}
+  amf:
+    nfInstanceId: 10000000-0000-4000-8000-000000000015
+    sbi: {network: sbi, address: 192.168.57.16, port: 8000}
+    ngapPort: 38412
+    amfId: cafe00
+  pcf:
+    nfInstanceId: 10000000-0000-4000-8000-000000000016
+    sbi: {network: sbi, address: 192.168.57.15, port: 8000}
+  smf:
+    nfInstanceId: 10000000-0000-4000-8000-000000000017
+    sbi: {network: sbi, address: 192.168.57.17, port: 8000}
+  adrf:
+    nfInstanceId: 44444444-4444-4444-8444-444444444444
+    sbi: {network: sbi, address: 192.168.57.19, port: 9888}
+    mongodb: {database: adrf_integrated}
+    modelStorage:
+      localDirectory: /var/lib/5g-nwdaf-infrastructure/adrf/integrated
+
+userPlane:
+  upf-a:
+    endpoint: {network: sbi, address: 192.168.57.45}
+    eventExposurePort: 8088
+    gtpInterface: upfgtp-a
+    uePool: 10.60.0.0/16
+  upf-b:
+    endpoint: {network: sbi, address: 192.168.57.55}
+    eventExposurePort: 8088
+    gtpInterface: upfgtp-b
+    uePool: 10.61.0.0/16
+
+# One gNB and three UEs per tracking area. The UEs take the subscribers in this order.
+areas:
+  A1: {tac: "000001", upf: upf-a, gnb: gnb-a1, endpoint: {network: sbi, address: 192.168.57.46}, ues: [ue1, ue2, ue3]}
+  A2: {tac: "000002", upf: upf-a, gnb: gnb-a2, endpoint: {network: sbi, address: 192.168.57.47}, ues: [ue4, ue5, ue6]}
+  B1: {tac: "000003", upf: upf-b, gnb: gnb-b1, endpoint: {network: sbi, address: 192.168.57.56}, ues: [ue7, ue8, ue9]}
+  B2: {tac: "000004", upf: upf-b, gnb: gnb-b2, endpoint: {network: sbi, address: 192.168.57.57}, ues: [ue10, ue11, ue12]}
+
+mlRuntime:
+  engine: docker-compose-v2
+  project: 5g-nwdaf-integrated
+  networkMode: bridge
+  bindAddress: 192.168.57.1
+  advertisedAddress: 192.168.57.1
+  services:
+    pymtlf-root:
+      image: pymtlf
+      publishedPort: 9292
+      externalPublishedPort: 9392
+      externalContainerPort: 9192
+      containerPort: 9092
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1536
+      volume: {name: pymtlf-root-data, target: /var/lib/5g-nwdaf-infrastructure/pymtlf-root}
+    pymtlf-branch-a:
+      image: pymtlf
+      publishedPort: 9293
+      externalPublishedPort: 9393
+      externalContainerPort: 9192
+      containerPort: 9092
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pymtlf-branch-a-data, target: /var/lib/5g-nwdaf-infrastructure/pymtlf-branch-a}
+    pymtlf-branch-b:
+      image: pymtlf
+      publishedPort: 9295
+      externalPublishedPort: 9395
+      externalContainerPort: 9192
+      containerPort: 9092
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pymtlf-branch-b-data, target: /var/lib/5g-nwdaf-infrastructure/pymtlf-branch-b}
+    pymtlf-leaf-a1:
+      image: pymtlf
+      publishedPort: 9092
+      externalPublishedPort: 9192
+      externalContainerPort: 9192
+      containerPort: 9092
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pymtlf-leaf-a1-data, target: /var/lib/5g-nwdaf-infrastructure/pymtlf-leaf-a1}
+    pymtlf-leaf-a2:
+      image: pymtlf
+      publishedPort: 9093
+      externalPublishedPort: 9193
+      externalContainerPort: 9192
+      containerPort: 9092
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pymtlf-leaf-a2-data, target: /var/lib/5g-nwdaf-infrastructure/pymtlf-leaf-a2}
+    pymtlf-leaf-b1:
+      image: pymtlf
+      publishedPort: 9094
+      externalPublishedPort: 9194
+      externalContainerPort: 9192
+      containerPort: 9092
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pymtlf-leaf-b1-data, target: /var/lib/5g-nwdaf-infrastructure/pymtlf-leaf-b1}
+    pymtlf-leaf-b2:
+      image: pymtlf
+      publishedPort: 9095
+      externalPublishedPort: 9195
+      externalContainerPort: 9192
+      containerPort: 9092
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pymtlf-leaf-b2-data, target: /var/lib/5g-nwdaf-infrastructure/pymtlf-leaf-b2}
+    pyanlf-leaf-a1:
+      image: pyanlf
+      publishedPort: 9492
+      containerPort: 9093
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pyanlf-leaf-a1-data, target: /opt/app/artifacts}
+    pyanlf-leaf-a2:
+      image: pyanlf
+      publishedPort: 9493
+      containerPort: 9093
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pyanlf-leaf-a2-data, target: /opt/app/artifacts}
+    pyanlf-leaf-b1:
+      image: pyanlf
+      publishedPort: 9494
+      containerPort: 9093
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pyanlf-leaf-b1-data, target: /opt/app/artifacts}
+    pyanlf-leaf-b2:
+      image: pyanlf
+      publishedPort: 9495
+      containerPort: 9093
+      device: cpu
+      cpus: 1.0
+      memoryMiB: 1024
+      volume: {name: pyanlf-leaf-b2-data, target: /opt/app/artifacts}
+
+analytics:
+  topology: integrated-hierarchical
+  nwdaf-root:
+    machine: core
+    role: root
+    nfInstanceId: 20000000-0000-4000-8000-000000000001
+    sbi: {network: sbi, address: 192.168.57.30, port: 8080}
+    backends: {mtlf: pymtlf-root}
+  nwdaf-branch-a:
+    machine: path-a
+    role: branch
+    nfInstanceId: 20000000-0000-4000-8000-000000000002
+    sbi: {network: sbi, address: 192.168.57.41, port: 8080}
+    areas: [A1, A2]
+    backends: {mtlf: pymtlf-branch-a}
+  nwdaf-branch-b:
+    machine: path-b
+    role: branch
+    nfInstanceId: 20000000-0000-4000-8000-000000000003
+    sbi: {network: sbi, address: 192.168.57.51, port: 8080}
+    areas: [B1, B2]
+    backends: {mtlf: pymtlf-branch-b}
+  nwdaf-leaf-a1:
+    machine: path-a
+    role: leaf
+    nfInstanceId: 20000000-0000-4000-8000-000000000004
+    sbi: {network: sbi, address: 192.168.57.43, port: 8080}
+    areas: [A1]
+    backends: {mtlf: pymtlf-leaf-a1, anlf: pyanlf-leaf-a1}
+  nwdaf-leaf-a2:
+    machine: path-a
+    role: leaf
+    nfInstanceId: 20000000-0000-4000-8000-000000000005
+    sbi: {network: sbi, address: 192.168.57.44, port: 8080}
+    areas: [A2]
+    backends: {mtlf: pymtlf-leaf-a2, anlf: pyanlf-leaf-a2}
+  nwdaf-leaf-b1:
+    machine: path-b
+    role: leaf
+    nfInstanceId: 20000000-0000-4000-8000-000000000006
+    sbi: {network: sbi, address: 192.168.57.52, port: 8080}
+    areas: [B1]
+    backends: {mtlf: pymtlf-leaf-b1, anlf: pyanlf-leaf-b1}
+  nwdaf-leaf-b2:
+    machine: path-b
+    role: leaf
+    nfInstanceId: 20000000-0000-4000-8000-000000000007
+    sbi: {network: sbi, address: 192.168.57.53, port: 8080}
+    areas: [B2]
+    backends: {mtlf: pymtlf-leaf-b2, anlf: pyanlf-leaf-b2}
+
+security: {tls: false, oauth: false}
+
+operations:
+  clockSkewToleranceMs: 1000
+  journalMaxUseMiB: 512
+  preparationTimeoutSeconds: 180
+  roundTimeoutSeconds: 120

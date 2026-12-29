@@ -3,6 +3,12 @@
 !containers/ml/
 !containers/ml/**
 !ML/
+!ML/PyAnLF/
+!ML/PyAnLF/pyproject.toml
+!ML/PyAnLF/uv.lock
+!ML/PyAnLF/run.py
+!ML/PyAnLF/src/
+!ML/PyAnLF/src/**
 !ML/PyMTLF/
 !ML/PyMTLF/pyproject.toml
 !ML/PyMTLF/uv.lock

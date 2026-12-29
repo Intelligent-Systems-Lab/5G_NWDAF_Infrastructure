@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from configlib import (
+    ML_IMAGES,
     ROOT,
     deployment_kind,
     image_dataset_name,
@@ -68,7 +69,6 @@ def main():
     resolved = compose_config(config_dir, bind_address)
     all_services = resolved.get("services", {})
     manifest = load_runtime_manifest(config_dir)
-    deployment_kind(testbed)
     _scenario_path, scenario = resolve_config_scenario(config_dir)
     selected_names = manifest["runtime"]["hostContainers"]
     services = {name: all_services.get(name, {}) for name in selected_names}
@@ -79,7 +79,11 @@ def main():
     component_locks = {
         item["path"]: item["commit"] for item in load_yaml(ROOT / "components.lock.yaml")["components"]
     }
-    revision = component_locks["ML/PyMTLF"]
+    revisions = {
+        "pymtlf": component_locks["ML/PyMTLF"],
+        "pyanlf": component_locks.get("ML/PyAnLF"),
+    }
+    integrated = deployment_kind(testbed) == "integrated-hierarchical"
     check = Check()
     check.equal("Compose exact service set", sorted(all_services), sorted(selected_names))
     check.equal("Compose service set", sorted(services), sorted(expected_services))
@@ -97,9 +101,10 @@ def main():
                 .get("validation", {})
                 .get("device", "cpu")
             )
-        check.equal(name + " build target", service.get("build", {}).get("target"), "pymtlf")
-        check.equal(name + " image", service.get("image"), "5g-nwdaf-infrastructure/pymtlf:local")
-        check.equal(name + " source revision", service.get("build", {}).get("args", {}).get("COMPONENT_REVISION"), revision)
+        image = expected["image"]
+        check.equal(name + " build target", service.get("build", {}).get("target"), image)
+        check.equal(name + " image", service.get("image"), ML_IMAGES[image])
+        check.equal(name + " source revision", service.get("build", {}).get("args", {}).get("COMPONENT_REVISION"), revisions[image])
         check.true(name + " root filesystem must be read-only", service.get("read_only") is True)
         check.true(name + " must drop all capabilities", "ALL" in service.get("cap_drop", []))
         check.true(name + " must set no-new-privileges", "no-new-privileges:true" in service.get("security_opt", []))
@@ -118,10 +123,14 @@ def main():
         check.equal(
             name + " published ports",
             sorted(ports),
-            sorted([
-                (expected["containerPort"], expected["publishedPort"], bind_address),
-                (expected["externalContainerPort"], expected["externalPublishedPort"], bind_address),
-            ]),
+            sorted(
+                (expected[target], expected[published], bind_address)
+                for target, published in (
+                    ("containerPort", "publishedPort"),
+                    ("externalContainerPort", "externalPublishedPort"),
+                )
+                if target in expected
+            ),
         )
 
         mounts = service.get("volumes", [])
@@ -135,9 +144,7 @@ def main():
             name + " writable data volume missing",
             any(
                 item.get("type") == "volume"
-                and item.get("target") == (
-                    "/var/lib/5g-nwdaf-infrastructure/" + name
-                )
+                and item.get("target") == expected["volume"]["target"]
                 for item in mounts
             ),
         )
@@ -181,8 +188,11 @@ def main():
             check.equal(name + " " + key, environment.get(key), value)
 
         definition = next(
-            item for item in nwdaf_definitions(testbed)
-            if item["backends"]["mtlf"] == name
+            (
+                item for item in nwdaf_definitions(testbed)
+                if item["backends"]["mtlf"] == name
+            ),
+            {"role": "analytics"},
         )
         selected_seed = selected_seed_source(scenario)
         selected_mounts = [
@@ -202,10 +212,12 @@ def main():
         ]
         check.equal(
             name + " topology mount count", len(topology_mounts),
-            1 if definition["role"] == "root" else 0,
+            1 if definition["role"] == "root" and not integrated else 0,
         )
-        dataset_root = ROOT / ".generated" / "image-datasets" / image_dataset_name(scenario)
-        if definition["role"] == "root":
+        dataset_root = None if integrated else ROOT / ".generated" / "image-datasets" / image_dataset_name(scenario)
+        if integrated:
+            expected_dataset_mount = None
+        elif definition["role"] == "root":
             expected_dataset_mount = (
                 dataset_root / "validation.npz", "/data/validation.npz"
             )

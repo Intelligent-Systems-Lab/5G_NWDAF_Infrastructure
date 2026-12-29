@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Validate a generated protocol-driven hierarchical config set."""
+"""Validate a generated config set against its testbed definition and scenario."""
 
 import argparse
 import copy
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from configlib import (
@@ -486,6 +488,91 @@ with tempfile.TemporaryDirectory(prefix="protocol-seed-check-") as temporary:
     )
 
 
+def check_integrated(check, testbed_path, config_dir):
+    """Compare the set with a fresh render, then load it with the ML components' own code."""
+    try:
+        scenario_path, scenario = resolve_config_scenario(config_dir)
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        check.true("invalid traffic scenario contract: {}".format(exc), False)
+        return
+    with tempfile.TemporaryDirectory(prefix="integrated-config-check-") as temporary:
+        rendered = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "host" / "config-render.py"),
+                "--testbed", str(testbed_path),
+                "--name", config_dir.name,
+                "--scenario", str(scenario_path),
+                "--output-root", temporary,
+            ],
+            cwd=str(ROOT), text=True, capture_output=True, check=False,
+        )
+        if rendered.returncode:
+            check.true("cannot render the selected scenario: " + rendered.stderr.strip(), False)
+            return
+        expected_dir = Path(temporary) / config_dir.name
+        actual, expected = (
+            {
+                path.relative_to(directory).as_posix(): path.read_bytes()
+                for path in directory.rglob("*") if path.is_file()
+            }
+            for directory in (config_dir, expected_dir)
+        )
+    check.equal("generated config file set", sorted(actual), sorted(expected))
+    for name in sorted(set(actual) & set(expected)):
+        check.true(
+            name + " differs from what the testbed definition and scenario generate",
+            actual[name] == expected[name],
+        )
+    if check.errors:
+        return
+
+    program = r'''import sys
+import tempfile
+from pathlib import Path
+from py_anlf.config import load_settings as load_analytics_settings
+from py_mtlf.config import load_settings
+from py_mtlf.core.artifacts import ArtifactRepository
+from py_mtlf.core.seed_import import build_seed_bundle
+config_root, coordinator, source, *names = sys.argv[1:]
+paths = {name: Path(config_root) / (name + ".yaml") for name in names}
+for name, path in paths.items():
+    if name.startswith("pyanlf-"):
+        load_analytics_settings(path)
+settings = {name: load_settings(path) for name, path in paths.items() if name.startswith("pymtlf-")}
+root = settings[coordinator]
+seed = root.model_provision.seed_models[0]
+with tempfile.TemporaryDirectory(prefix="integrated-seed-check-") as temporary:
+    bundle = Path(temporary) / "seed.tar.gz"
+    build_seed_bundle(
+        Path(source), bundle, model_id=seed.model_id, event=seed.event,
+        model_interoperability=seed.model_interoperability,
+    )
+    repository = ArtifactRepository(
+        Path(temporary) / "artifacts", root.artifact, root.external_server.base_url
+    )
+    repository.open()
+    assert repository.publish(bundle).key == seed.artifact_key, "seed artifact key mismatch"
+'''
+    runtime = load_runtime_manifest(config_dir)["runtime"]
+    result = subprocess.run(
+        [
+            str(ROOT / "ML" / "PyMTLF" / ".venv" / "bin" / "python"), "-c", program,
+            str(config_dir), runtime["coordinatorContainer"],
+            str(selected_seed_source(scenario)[0]),
+        ] + runtime["hostContainers"],
+        cwd=str(ROOT), text=True, capture_output=True, check=False,
+        env=dict(os.environ, PYTHONPATH=os.pathsep.join(
+            str(ROOT / "ML" / name / "src") for name in ("PyMTLF", "PyAnLF")
+        )),
+    )
+    check.true(
+        "native ML settings or seed validation failed: "
+        + (result.stderr or result.stdout).strip(),
+        result.returncode == 0,
+    )
+
+
 def finish(check, testbed_path, config_dir):
     if check.errors:
         for error in check.errors:
@@ -506,12 +593,16 @@ def main():
     testbed = load_yaml(testbed_path)
     check = Check()
     try:
-        deployment_kind(testbed)
+        kind = deployment_kind(testbed)
         config_dir = resolve_config_dir(testbed, args.config_dir)
-        required = required_files(testbed)
+        required = set() if kind == "integrated-hierarchical" else required_files(testbed)
     except (KeyError, TypeError, ValueError) as exc:
-        check.true("invalid protocol testbed definition: {}".format(exc), False)
+        check.true("invalid testbed definition: {}".format(exc), False)
         return finish(check, testbed_path, Path(args.config_dir or "."))
+
+    if kind == "integrated-hierarchical":
+        check_integrated(check, testbed_path, config_dir)
+        return finish(check, testbed_path, config_dir)
 
     missing = sorted(name for name in required if not (config_dir / name).is_file())
     check.true("missing config files: {}".format(", ".join(missing)), not missing)
