@@ -21,15 +21,26 @@ study or rerun what the paper describes, use the release tag
 
 ## Repository layout
 
-- `NFs/nwdaf`, `NFs/nrf`, `NFs/adrf`: Go components deployed in the guests.
-- `ML/PyMTLF`: the Python training backend built into Host containers.
+- `NFs`: Go components deployed in the guests.
+- `ML/PyMTLF`, `ML/PyAnLF`: the Python training and analytics backends built
+  into Host containers.
+- `RAN/UERANSIM`, `kernel/gtp5g`: the simulated gNBs and UEs, and the kernel
+  module of the UPF, for the integrated deployment.
 - `experiments/protocol-hierarchical`: one bounded MNIST smoke scenario and the
   E0, E1, E2a, and E2b experiment scenarios.
+- `experiments/integrated-hierarchical`: the scenarios of the integrated
+  deployment.
 - `config/templates`: source templates used by the renderer.
 - `scripts/host` and `scripts/guest`: lifecycle, rendering, dataset, runner,
   observation, and reset tooling.
 - `docs`: architecture, installation, configuration, operation, and reference
   documentation.
+
+[`testbed.integrated-hierarchical.yaml`](testbed.integrated-hierarchical.yaml)
+defines a second deployment on the same VMs: a complete 5G core in which a drop
+in prediction accuracy starts the hierarchical FL procedure. It has its own
+[guide](docs/integrated-hierarchical.md); the rest of this page describes the
+first one.
 
 The exact component revisions are the matching Git submodule commits recorded
 in [`components.lock.yaml`](components.lock.yaml). `.gitmodules` provides the

@@ -17,6 +17,8 @@ guides before changing or running the environment.
   local config sets, and artifact boundaries.
 - [Commands](commands.md): Make targets, required parameters, execution domains,
   and effects.
+- [Integrated hierarchical FL](integrated-hierarchical.md): the deployment with a
+  complete 5G core, its scenarios, runner, and results
 - [Operations](operations.md): smoke, single-run, series, observation, recovery,
   stop, reset, and offline analysis procedures.
 - [Troubleshooting](troubleshooting.md): current failure modes and safe recovery

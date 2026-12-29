@@ -19,6 +19,9 @@ TEMPLATE_ROOT = ROOT / "config" / "templates"
 ACTIVE_CONFIG = "/etc/5g-nwdaf-infrastructure/active"
 REPORT_PERIOD_SECONDS = 5
 MONITOR_PERIOD_SECONDS = 15
+# What each area's UEs do after its change, which they make one after another.
+LIVE_ACTIVITY = {"A1": "watching", "A2": "broadcasting", "B1": "broadcasting", "B2": "watching"}
+UE_STAGGER_SECONDS = 15
 # Replay data beyond a scenario's end, for a procedure that is still running then.
 REPLAY_MARGIN_SECONDS = 1800
 # Every Leaf retrieves the same 20 minutes. They end two periods ago, because the newest one

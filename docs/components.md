@@ -9,6 +9,15 @@
 | `NFs/adrf` | analytics data and ML-model storage | Core Guest |
 | `ML/PyMTLF` | Root aggregation, Branch aggregation, Leaf training, evaluation, and model artifacts | Host container image |
 
+The [integrated deployment](integrated-hierarchical.md) also uses:
+
+| Path | Runtime responsibility | Build location |
+| --- | --- | --- |
+| `NFs/{nssf,udr,udm,ausf,pcf,amf,smf}` | 5G core control plane | Core Guest |
+| `NFs/upf`, `kernel/gtp5g` | user plane and traffic replay | path Guests |
+| `RAN/UERANSIM` | gNBs and UEs | path Guests |
+| `ML/PyAnLF` | traffic prediction and accuracy measurement of a Leaf | Host container image |
+
 MongoDB is installed in the Core Guest from the repository and package policy
 recorded in `provisioning.lock.yaml`; it is not a Git submodule.
 

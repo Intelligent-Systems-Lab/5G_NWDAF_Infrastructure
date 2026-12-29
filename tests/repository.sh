@@ -37,6 +37,7 @@ python_tests=(
   tests/fl-analysis.py
   tests/runtime-inventory.py
   tests/integrated-deployment.py
+  tests/integrated-run.py
 )
 for test_file in "${python_tests[@]}"; do
   "$project_python" "$test_file"

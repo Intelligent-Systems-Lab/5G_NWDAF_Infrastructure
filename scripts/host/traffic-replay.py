@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from integrated_config import LIVE_ACTIVITY, UE_STAGGER_SECONDS
+
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parents[1]
 
@@ -24,9 +26,6 @@ UES_PER_AREA = 3
 UPF_AREAS = {"upf-a": ("A1", "A2"), "upf-b": ("B1", "B2")}
 UPF_SUBNETS = {"upf-a": "10.60.0.", "upf-b": "10.61.0."}
 AREA_SCALE = {"A1": 1.0, "A2": 0.95, "B1": 1.05, "B2": 0.97}
-LIVE_ACTIVITY = {"A1": "watching", "A2": "broadcasting", "B1": "broadcasting", "B2": "watching"}
-# The UEs of one area change one after another.
-UE_STAGGER_SECONDS = 15
 
 # Bytes per second of one UE.
 CALL_UPLINK = 60000

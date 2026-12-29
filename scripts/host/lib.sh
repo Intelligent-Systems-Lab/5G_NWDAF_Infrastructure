@@ -420,10 +420,6 @@ ue_readiness_states() {
   printf '%s|%s\n' "$registration" "$pdu_session"
 }
 
-radio_unit() {
-  [[ "$1" == gnb-* || "$1" =~ ^ue[0-9]+$ ]]
-}
-
 vssh() {
   local machine=$1 command=$2
   local lock_root=${XDG_RUNTIME_DIR:-/tmp}/5g-nwdaf-infrastructure-$UID

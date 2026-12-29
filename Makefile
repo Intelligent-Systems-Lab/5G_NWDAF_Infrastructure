@@ -19,7 +19,7 @@ require_testbed = @source scripts/host/lib.sh; require_testbed_selection "$(TEST
 	ml-start ml-status ml-stop vm-up vm-status vm-halt \
 	services-start services-status services-stop \
 	fl-training-start fl-training-status fl-experiment-run fl-analysis \
-	fl-experiment-collect observe logs \
+	fl-experiment-collect integrated-run radio-start observe logs \
 	fl-series-run fl-series-analysis
 
 help:
@@ -51,6 +51,8 @@ help-advanced:
 	@echo "  make fl-training-start|status TESTBED=... [CONFIG_DIR=...] RUN_ID=<uuid> [MODEL_FAMILY_ID=...]"
 	@echo "  make fl-experiment-run TESTBED=... [CONFIG_DIR=...] RUN_NAME=<name>"
 	@echo "  make fl-experiment-collect TESTBED=... [CONFIG_DIR=...] RUN_NAME=<same-name>"
+	@echo "  make integrated-run TESTBED=testbed.integrated-hierarchical.yaml [CONFIG_DIR=...] RUN_NAME=<name>"
+	@echo "  make radio-start TESTBED=testbed.integrated-hierarchical.yaml [CONFIG_DIR=...]"
 	@echo "  make fl-analysis BASELINE_RUN=<run-dir> TREATMENT_RUN=<run-dir> OUTPUT_DIR=<new-dir>"
 	@echo "  make fl-series-run WORKLOAD=mnist SEEDS=1 CONDITIONS=E0,E1 RUN_PREFIX=<unique-prefix>"
 	@echo "  make fl-series-analysis [SERIES_ROOT=runs/protocol-hierarchical/e0-e2b] OUTPUT_DIR=<new-dir>"
@@ -172,6 +174,15 @@ fl-experiment-run:
 	$(require_testbed)
 	@test -n "$(RUN_NAME)" || { echo "RUN_NAME=<safe-run-name> is required" >&2; exit 2; }
 	@python3 scripts/host/fl-experiment-run.py --testbed "$(TESTBED)" --config-dir "$(CONFIG_DIR)" --run-name "$(RUN_NAME)"
+
+integrated-run:
+	$(require_testbed)
+	@test -n "$(RUN_NAME)" || { echo "RUN_NAME=<safe-run-name> is required" >&2; exit 2; }
+	@python3 scripts/host/integrated-experiment-run.py --testbed "$(TESTBED)" --config-dir "$(CONFIG_DIR)" --run-name "$(RUN_NAME)"
+
+radio-start:
+	$(require_testbed)
+	@scripts/host/radio-start.sh "$(TESTBED)" "$(CONFIG_DIR)"
 
 fl-experiment-collect:
 	$(require_testbed)
